@@ -38,6 +38,10 @@ jobs:
   build-windows:
     runs-on: windows-latest
     timeout-minutes: 45
+    # The Windows runner capped Node's heap near 2 GB ("JavaScript heap out of memory"); tsc for the electron
+    # build needs a bit over 2 GB. Same 4 GB as the macOS job.
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
 
     steps:
       - name: 📥 Checkout code
