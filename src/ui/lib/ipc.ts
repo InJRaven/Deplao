@@ -622,7 +622,7 @@ declare global {
         /** Messages after a timestamp, oldest first (scrolling down a window that does not reach the newest message) */
         getMessagesAfter: (params: { zaloId: string; threadId: string; after: number; limit?: number }) => Promise<{ success: boolean; error?: string; messages?: any[] }>;
         getContacts: (zaloId: string) => Promise<any>;
-        getContactsFiltered: (params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; unrepliedOnly?: boolean; fromTs?: number; toTs?: number; contactIds?: string[]; limit?: number; offset?: number }) => Promise<{ success: boolean; contacts: any[] }>;
+        getContactsFiltered: (params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; unrepliedOnly?: boolean; fromTs?: number; toTs?: number; contactType?: 'user' | 'group'; contactIds?: string[]; limit?: number; offset?: number }) => Promise<{ success: boolean; contacts: any[] }>;
         /** Workflow contact picker: accent-insensitive search + type filter + paging in the main process */
         searchContactsForPicker: (params: { zaloId: string; search?: string; type?: 'user' | 'group' | 'all'; limit?: number; offset?: number; ids?: string[] }) => Promise<{
           success: boolean;

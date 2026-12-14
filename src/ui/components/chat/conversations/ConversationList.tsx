@@ -37,7 +37,7 @@ import TelegramAvatarSlot from './TelegramAvatarSlot';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
 import { requestGroupAvatar } from '@/lib/chat/conversations/groupAvatarLoader';
 import { requestTelegramUserAvatar } from '@/lib/chat/telegram/telegramAvatarLoader';
-import { BellIcon, BellOffIcon, BookmarkIcon, BoxIcon, EyeIcon, EyeOffIcon, CalendarIcon, ChatIcon, CheckCircleIcon, CheckIcon, CircleIcon, ClipboardListIcon, CloseIcon, CloudIcon, FolderIcon, GlobeIcon, ImageIcon, InboxIcon, LinkIcon, MapPinIcon, MessageCircleIcon, PaperclipIcon, PinIcon, PluginIcon, StarIcon, TargetIcon, TrashIcon, UsersIcon } from '@/components/common/icons';
+import { BellIcon, BellOffIcon, BookmarkIcon, BoxIcon, EyeIcon, EyeOffIcon, CalendarIcon, ChatIcon, CheckCircleIcon, CheckIcon, CircleIcon, ClipboardListIcon, CloseIcon, CloudIcon, FolderIcon, GlobeIcon, ImageIcon, InboxIcon, LinkIcon, MapPinIcon, MessageCircleIcon, PaperclipIcon, PinIcon, PluginIcon, StarIcon, TargetIcon, TrashIcon, UserIcon, UsersIcon } from '@/components/common/icons';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import GlobalSearchPanel from './GlobalSearchPanel';
 import StarredMessagesPanel from './StarredMessagesPanel';
@@ -57,7 +57,8 @@ import { reloadNewestPage } from '@/lib/chat/realtime/messagesSyncedReload';
 import { hiddenViewRows } from '@/lib/chat/zalo/hiddenView';
 import { registerConversationOpener } from '@/lib/chat/conversations/openConversation';
 import {
-  activeMenuFilters, isConversationListFiltered, othersFolderCount, toggleMenuFilter,
+  activeMenuFilters, isConversationListFiltered, matchesThreadKind, othersFolderCount, toggleMenuFilter,
+  type ConversationThreadKind,
 } from '@/lib/chat/conversations/conversationListFilters';
 import { lookupZaloUserByPhone } from '@/lib/chat/zalo/zaloPhoneLookup';
 import { isManuallyMarkedReplied, isUnrepliedConversation } from '../../../../shared/chat/replyState';
@@ -260,6 +261,8 @@ export default function ConversationList() {
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [channelFilter, setChannelFilter] = useState<Channel | 'all'>('all');
+  /** Only 1:1 conversations / only groups (⋮ menu), used together with every other filter. */
+  const [threadKind, setThreadKind] = useState<ConversationThreadKind>('all');
   const [filterLabelIds, setFilterLabelIds] = useState<number[]>([]);
   const [filterLabelSource, setFilterLabelSource] = useState<LabelSource>('local');
   const [filterLabelMode, setFilterLabelMode] = useState<'all' | 'any'>('all'); // 'all' = AND, 'any' = OR
@@ -412,7 +415,7 @@ export default function ConversationList() {
   const othersSnapshotKey = mergedInboxMode ? allOthers : allOthers[activeAccountId || ''];
   useEffect(() => {
     const hasFilter = channelFilter !== 'all' || !!search || filter === 'unread' || filter === 'others'
-      || filter === 'unreplied' || !!dateRange;
+      || filter === 'unreplied' || !!dateRange || threadKind !== 'all';
     if (!hasFilter) { setDbFilteredContacts(null); return; }
 
     let cancelled = false;
@@ -426,6 +429,7 @@ export default function ConversationList() {
       unrepliedOnly: filter === 'unreplied' ? true : undefined,
       fromTs: dateRange?.fromTs,
       toTs: dateRange?.toTs,
+      contactType: threadKind !== 'all' ? threadKind : undefined,
     };
 
     // DataAccessor: Boss / standalone reads this machine's DB (IPC), employees read Boss's DB (REST). Previously it called IPC directly, so
@@ -462,7 +466,7 @@ export default function ConversationList() {
     }
 
     return () => { cancelled = true; };
-  }, [activeAccountId, mergedInboxMode, mergedInboxAccounts.join(','), channelFilter, search, filter, othersSnapshotKey, dateRange?.fromTs, dateRange?.toTs]);
+  }, [activeAccountId, mergedInboxMode, mergedInboxAccounts.join(','), channelFilter, search, filter, othersSnapshotKey, dateRange?.fromTs, dateRange?.toTs, threadKind]);
 
   // A filtered DB query is a snapshot. Selection immediately clears unread in
   // the Zustand store, so overlay the live item before rendering; otherwise a
@@ -525,7 +529,7 @@ export default function ConversationList() {
   // conversations of another account (switching the open account changes the row count to 60).
   const listBaseKey = [
     mergedInboxMode ? `merged:${mergedInboxFilterAccount || ''}` : `acc:${activeAccountId || ''}`,
-    filter, filterLabelIds.join(','), channelFilter, dateRange ? `${dateRange.fromTs}-${dateRange.toTs}` : '',
+    filter, filterLabelIds.join(','), channelFilter, dateRange ? `${dateRange.fromTs}-${dateRange.toTs}` : '', threadKind,
   ].join('|');
   const listViewKey = search ? `${listBaseKey}|q:${search}` : listBaseKey;
   const listViewStateRef = useRef(new Map<string, { top: number; count: number }>());
@@ -1166,7 +1170,7 @@ export default function ConversationList() {
 
   // "Tất cả" (All) = the full list: lit only when no filter is applied; click to clear all filters (tab, label, ⋮ menu: Other / Unreplied /
   // date range / channel) and exit viewing hidden conversations. Previously it only changed the tab: date range / channel filters were kept.
-  const listFilterState = { filter, dateRange, channel: channelFilter, hiddenView: !!hiddenViewContacts };
+  const listFilterState = { filter, dateRange, channel: channelFilter, hiddenView: !!hiddenViewContacts, threadKind };
   const listFiltered = isConversationListFiltered(listFilterState);
   const menuFilters = activeMenuFilters(listFilterState);
   const showAllConversations = useCallback(() => {
@@ -1175,6 +1179,7 @@ export default function ConversationList() {
     setDateRange(null);
     setCustomRangeOpen(false);
     setChannelFilter('all');
+    setThreadKind('all');
     setFilterDropdownOpen(false);
     setMoreMenuOpen(false);
     relockHiddenView();
@@ -1197,7 +1202,7 @@ export default function ConversationList() {
     // Prefer the DB-filtered result (fast, already filtered by channel / search / unread / others at the DB level). When there is no DB filter → the list
     // is in memory right away (the snapshot from the old filter still arrives until the effect runs → the list flashes empty)
     const hasDbFilter = channelFilter !== 'all' || !!search || filter === 'unread' || filter === 'others'
-      || filter === 'unreplied' || !!dateRange;
+      || filter === 'unreplied' || !!dateRange || threadKind !== 'all';
     const rawSource = (hasDbFilter ? dbFilteredContactsWithLiveState : null) ?? accountContactsWithPinned;
     // Safety: always remove conversations in "Khác" when not on the "Khác" tab
     const source = (filter === 'others'
@@ -1242,8 +1247,9 @@ export default function ConversationList() {
     // The DB snapshot can be stale after opening a conversation. Reapply the
     // unread predicate against live store state so both standard and Others
     // views react in the same render as clearUnread().
-    const liveFiltered = (filter === 'unread' || dateRange)
-      ? preFiltered.filter(c => (filter !== 'unread' || c.unread_count > 0) && inConversationDateRange(c.last_message_time, dateRange))
+    const liveFiltered = (filter === 'unread' || dateRange || threadKind !== 'all')
+      ? preFiltered.filter(c => (filter !== 'unread' || c.unread_count > 0) && inConversationDateRange(c.last_message_time, dateRange)
+        && matchesThreadKind(c, threadKind))
       : preFiltered;
 
     // Telegram: pinned chats in Telegram's order (the pin set keeps it); Zalo pins by last message as before
@@ -1278,7 +1284,7 @@ export default function ConversationList() {
       if (ka.hasDraft && kb.hasDraft) return kb.draftTs - ka.draftTs;
       return kb.time - ka.time;
     });
-  }, [dbFilteredContactsWithLiveState, accountContactsWithPinned, filter, othersConversations, hiddenLocked, filterLabelIds, effectiveFilterLabelSource, filterLabelMode, labels, localLabelThreadMapByAccount, activeAccountId, localPinnedThreads, pinnedThreads, activeThreadId, drafts, draftTimestamps, activeAccountObj, dateRange, channelFilter, search]);
+  }, [dbFilteredContactsWithLiveState, accountContactsWithPinned, filter, othersConversations, hiddenLocked, filterLabelIds, effectiveFilterLabelSource, filterLabelMode, labels, localLabelThreadMapByAccount, activeAccountId, localPinnedThreads, pinnedThreads, activeThreadId, drafts, draftTimestamps, activeAccountObj, dateRange, channelFilter, search, threadKind]);
 
   // The first Zalo label (in the account's label order) of each conversation: computed once when labels change, instead of every row
   // scanning all labels × the conversation list of the label on every render
@@ -1354,7 +1360,7 @@ export default function ConversationList() {
     if (!mergedContacts) return null;
     // Prefer the DB-filtered result when there is a filter
     const hasFilter = channelFilter !== 'all' || !!search || filter === 'unread' || filter === 'others'
-      || filter === 'unreplied' || !!dateRange;
+      || filter === 'unreplied' || !!dateRange || threadKind !== 'all';
     const rawSource = (hasFilter && dbFilteredContactsWithLiveState) ? dbFilteredContactsWithLiveState : mergedContacts;
 
     // Account filter (from the sidebar). No filter: each account's My Documents are grouped into 1 shared row at the top of the list
@@ -1375,8 +1381,9 @@ export default function ConversationList() {
       // Telegram people saved only for their name / avatar are not conversations; a search still finds them
       .filter(c => !!search || (!isTelegramProfileOnlyRow(c) && !isFacebookProfileOnlyRow(c)));
 
-    const unreadFiltered = (filter === 'unread' || dateRange)
-      ? source.filter(c => (filter !== 'unread' || c.unread_count > 0) && inConversationDateRange(c.last_message_time, dateRange))
+    const unreadFiltered = (filter === 'unread' || dateRange || threadKind !== 'all')
+      ? source.filter(c => (filter !== 'unread' || c.unread_count > 0) && inConversationDateRange(c.last_message_time, dateRange)
+        && matchesThreadKind(c, threadKind))
       : source;
 
     // Label filter (memory, because the DB does not support cross-account labels yet)
@@ -1418,7 +1425,7 @@ export default function ConversationList() {
     }
 
     return unreadFiltered;
-  }, [mergedContacts, dbFilteredContactsWithLiveState, mergedInboxFilterAccount, channelFilter, search, filter, filterLabelIds, allOthers, hiddenLocked, allLabels, mergedLabels, effectiveFilterLabelSource, filterLabelMode, localLabelThreadMapByAccount, dateRange, accountOf]);
+  }, [mergedContacts, dbFilteredContactsWithLiveState, mergedInboxFilterAccount, channelFilter, search, filter, filterLabelIds, allOthers, hiddenLocked, allLabels, mergedLabels, effectiveFilterLabelSource, filterLabelMode, localLabelThreadMapByAccount, dateRange, accountOf, threadKind]);
 
   const mergedUnreadCount = mergedContacts
     ? mergedContacts.reduce((s, c) => {
@@ -3066,6 +3073,26 @@ export default function ConversationList() {
                 </button>
               </div>
 
+              {/* Conversation type: only 1:1 / only groups (used together with every other filter) */}
+              <div className="border-t border-border mt-1 pt-1">
+                <div className="px-3 py-1 text-10 text-muted-foreground uppercase tracking-wider">{tr('Loại hội thoại')}</div>
+                {([
+                  { kind: 'all', label: tr('Tất cả'), icon: <ChatIcon className="w-4 h-4" /> },
+                  { kind: 'user', label: tr('Cá nhân'), icon: <UserIcon className="w-4 h-4" /> },
+                  { kind: 'group', label: tr('Nhóm'), icon: <UsersIcon className="w-4 h-4" /> },
+                ] as Array<{ kind: ConversationThreadKind; label: string; icon: React.ReactNode }>).map(item => (
+                  <button
+                    key={item.kind}
+                    onClick={() => { setThreadKind(item.kind); setMoreMenuOpen(false); }}
+                    className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-muted text-left ${threadKind === item.kind ? 'text-foreground bg-muted/50' : 'text-foreground/80'}`}
+                  >
+                    <span>{item.icon}</span>
+                    <span>{item.label}</span>
+                    {threadKind === item.kind && <span className="ml-auto text-blue-400">✓</span>}
+                  </button>
+                ))}
+              </div>
+
               {/* Channel filter submenu */}
               <div className="border-t border-border mt-1 pt-1">
                 <div className="px-3 py-1 text-10 text-muted-foreground uppercase tracking-wider">{tr('Kênh')}</div>
@@ -3132,6 +3159,15 @@ export default function ConversationList() {
               <ChannelBadge channel={channelFilter as Channel} size="sm" />
               {getChannelLabel(channelFilter as Channel)}
               <button type="button" onClick={() => setChannelFilter('all')} title={tr('Bỏ lọc kênh')} aria-label={tr('Bỏ lọc kênh')} className="hover:opacity-70">
+                <CloseIcon className="w-3 h-3" />
+              </button>
+            </span>
+          )}
+          {threadKind !== 'all' && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2 py-0.5">
+              {threadKind === 'group' ? <UsersIcon className="w-3 h-3" /> : <UserIcon className="w-3 h-3" />}
+              {threadKind === 'group' ? tr('Nhóm') : tr('Cá nhân')}
+              <button type="button" onClick={() => setThreadKind('all')} title={tr('Bỏ lọc')} aria-label={tr('Bỏ lọc')} className="hover:opacity-70">
                 <CloseIcon className="w-3 h-3" />
               </button>
             </span>

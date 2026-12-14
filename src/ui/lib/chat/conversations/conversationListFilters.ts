@@ -15,13 +15,26 @@ export interface ConversationListFilterState {
   channel: string;
   /** Viewing a hidden conversation (the correct PIN was typed). */
   hiddenView: boolean;
+  /** 'user' = only 1:1 conversations, 'group' = only groups; 'all' (or absent) = both. */
+  threadKind?: ConversationThreadKind;
 }
 
-export type ConversationMenuFilter = 'others' | 'unreplied' | 'dateRange' | 'channel';
+/** Conversation type filter of the ⋮ menu (Cá nhân / Nhóm). */
+export type ConversationThreadKind = 'all' | 'user' | 'group';
+
+export type ConversationMenuFilter = 'others' | 'unreplied' | 'dateRange' | 'channel' | 'threadKind';
+
+/** Same rule as the DB (DatabaseService.getContactsFiltered contactType): a group is contact_type = 'group', anything else is 1:1. */
+export function matchesThreadKind(contact: { contact_type?: string | null }, kind: ConversationThreadKind | undefined): boolean {
+  if (!kind || kind === 'all') return true;
+  const isGroup = contact.contact_type === 'group';
+  return kind === 'group' ? isGroup : !isGroup;
+}
 
 /** The list is filtered → the "Tất cả" (All) tab is not lit. */
 export function isConversationListFiltered(state: ConversationListFilterState): boolean {
-  return state.filter !== 'all' || !!state.dateRange || (state.channel || 'all') !== 'all' || state.hiddenView;
+  return state.filter !== 'all' || !!state.dateRange || (state.channel || 'all') !== 'all' || state.hiddenView
+    || (state.threadKind || 'all') !== 'all';
 }
 
 /** The ⋮ menu filters that are on, in menu order: each one a label with ✕. */
@@ -31,6 +44,7 @@ export function activeMenuFilters(state: ConversationListFilterState): Conversat
   if (state.filter === 'unreplied') active.push('unreplied');
   if (state.dateRange) active.push('dateRange');
   if ((state.channel || 'all') !== 'all') active.push('channel');
+  if ((state.threadKind || 'all') !== 'all') active.push('threadKind');
   return active;
 }
 

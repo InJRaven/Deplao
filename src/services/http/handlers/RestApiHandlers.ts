@@ -250,6 +250,7 @@ export const handlers = {
       unrepliedOnly: flag(params.unrepliedOnly),
       fromTs: positive(params.fromTs),
       toTs: positive(params.toTs),
+      contactType: params.contactType === 'user' || params.contactType === 'group' ? params.contactType : undefined,
       limit: positive(params.limit),
       offset: positive(params.offset),
     }) || [];
