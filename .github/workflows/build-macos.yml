@@ -37,10 +37,7 @@ on:
         default: ''
         type: string
 
-  # Tự động khi push tag
-  push:
-    tags:
-      - 'v*'
+  # push tag v*: tắt ở repo riêng (chỉ build-windows chạy theo tag); chạy tay khi cần
 
 # ─── SECRETS ─────────────────────────────────────────────────────────────────
 # Publish dùng GITHUB_TOKEN có sẵn của workflow (permissions: contents: write ở trên) — không cần PAT.
@@ -162,7 +159,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          repository: babyvibe/deplao-builder
+          repository: ${{ github.repository }}
           tag_name: ${{ steps.get_tag.outputs.tag }}
           name: "Deplao ${{ steps.get_tag.outputs.tag }}"
           files: |

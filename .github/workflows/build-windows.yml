@@ -100,11 +100,20 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Giữ bộ cài cả khi không publish (chạy tay với publish = false); tự xoá sau 7 ngày để không đầy dung lượng Artifacts
+      - name: 💾 Lưu bộ cài (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Deplao-Windows-x64
+          path: dist-electron-build/*.exe
+          retention-days: 7
+          if-no-files-found: error
+
       - name: 🚀 Publish lên GitHub Releases
         if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          repository: babyvibe/deplao-builder
+          repository: ${{ github.repository }}
           tag_name: ${{ steps.get_tag.outputs.tag }}
           name: "Deplao ${{ steps.get_tag.outputs.tag }}"
           files: |

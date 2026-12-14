@@ -27,9 +27,7 @@ on:
         default: ''
         type: string
 
-  push:
-    tags:
-      - 'v*'
+  # push tag v*: tắt ở repo riêng (chỉ build-windows chạy theo tag); chạy tay khi cần
 
 # ─── SECRETS ─────────────────────────────────────────────────────────────────
 #   Không cần: publish dùng GITHUB_TOKEN có sẵn (permissions: contents: write ở trên).
@@ -123,7 +121,7 @@ jobs:
         if: needs.resolve-tag.outputs.should_publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          repository: babyvibe/deplao-builder
+          repository: ${{ github.repository }}
           tag_name: ${{ needs.resolve-tag.outputs.tag }}
           name: "Deplao ${{ needs.resolve-tag.outputs.tag }}"
           files: |
@@ -221,7 +219,7 @@ jobs:
         if: needs.resolve-tag.outputs.should_publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          repository: babyvibe/deplao-builder
+          repository: ${{ github.repository }}
           tag_name: ${{ needs.resolve-tag.outputs.tag }}
           name: "Deplao ${{ needs.resolve-tag.outputs.tag }}"
           files: |
@@ -301,7 +299,7 @@ jobs:
         if: needs.resolve-tag.outputs.should_publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          repository: babyvibe/deplao-builder
+          repository: ${{ github.repository }}
           tag_name: ${{ needs.resolve-tag.outputs.tag }}
           name: "Deplao ${{ needs.resolve-tag.outputs.tag }}"
           files: |
