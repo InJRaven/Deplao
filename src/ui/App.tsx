@@ -38,6 +38,7 @@ import TelegramIncomingCall from './components/chat/telegram/quick/TelegramIncom
 import { UpdateNotification } from './components/common/notifications/UpdateNotification';
 import { useAppStore } from './store/app/appStore';
 import { useAccountStore } from './store/accounts/accountStore';
+import { useChatFolderStore } from './store/chat/chatFolderStore';
 import { useChatStore } from './store/chat/chatStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useCRMStore } from './store/crm/crmStore';
@@ -276,6 +277,9 @@ export default function App() {
   const { activeAccountId } = useAccountStore(useShallow(s => ({
     activeAccountId: s.activeAccountId,
   })));
+  // Chat folders: needed app-wide (muted folders silence notifications); reload when the account list / workspace changes
+  const folderAccountsKey = accounts.map(a => a.zalo_id).join(',');
+  useEffect(() => { void useChatFolderStore.getState().load(); }, [folderAccountsKey]);
   // App is the root of the whole UI: subscribing to the whole store (or the whole contacts map, which changes with every incoming message) makes EVERY component
   // re-render on every message / typing / seen event from every account. Only take the open conversation.
   const { setContacts, activeThreadId, activeThreadType } = useChatStore(useShallow(s => ({
@@ -1309,6 +1313,7 @@ export default function App() {
         if (isSelf || suppressNotification) return;
         const { isMuted, isInOthers, isZaloHidden } = useAppStore.getState();
         if (isMuted(zaloId, threadId) || isInOthers(zaloId, threadId) || isZaloHidden(zaloId, threadId)) return;
+        if (useChatFolderStore.getState().isFolderMuted(zaloId, threadId)) return;
         window.electronAPI?.app?.flashFrame?.(true);
       }
     });
@@ -1331,6 +1336,7 @@ export default function App() {
       if (data?.message?.isSelf === true) return;
       const { isMuted, isInOthers, isZaloHidden } = useAppStore.getState();
       if (isMuted(accountId, threadId) || isInOthers(accountId, threadId) || isZaloHidden(accountId, threadId)) return;
+      if (useChatFolderStore.getState().isFolderMuted(accountId, threadId)) return;
       window.electronAPI?.app?.flashFrame?.(true);
     });
     return () => unsub?.();

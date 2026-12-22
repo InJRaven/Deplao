@@ -452,7 +452,7 @@ export class DataAccessor {
     zaloId: string; channel?: string; search?: string; unreadOnly?: boolean; othersOnly?: boolean; excludeOthers?: boolean;
     unrepliedOnly?: boolean; fromTs?: number; toTs?: number; contactType?: 'user' | 'group'; limit?: number; offset?: number;
     /** ≤ 200 ids (REST sends them comma-separated). */
-    contactIds?: string[]; localLabelIds?: number[]; labelMode?: 'all' | 'any'; anyLocalLabel?: boolean; folderId?: number;
+    contactIds?: string[]; localLabelIds?: number[]; labelMode?: 'all' | 'any'; anyLocalLabel?: boolean; folderId?: number; excludeFolderThreads?: boolean;
   }): Promise<{ success: boolean; contacts: any[]; error?: string; code?: string }> {
     if (isEmployee()) {
       const { contactIds, localLabelIds, ...rest_ } = params;
@@ -832,7 +832,7 @@ export class DataAccessor {
     return window.electronAPI.db.getChatFolders();
   }
 
-  static async saveChatFolder(params: { folder: { id?: number; name: string; emoji?: string } }) {
+  static async saveChatFolder(params: { folder: { id?: number; name: string; emoji?: string; muted?: boolean } }) {
     if (isEmployee()) return restWriteResult(await rest().post('/api/command/chat-folders', params));
     return window.electronAPI.db.saveChatFolder(params);
   }

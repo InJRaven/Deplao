@@ -191,6 +191,54 @@ export function isWithinActiveHours(cfg: unknown, nowMs: number): boolean {
   return normalizedMode === 'inside' ? inWindow : !inWindow;
 }
 
+/**
+ * "Lặp theo chu kỳ" schedule (trigger.schedule scheduleMode 'interval'), checked once a minute: true when `nowMs` (Vietnam time) is
+ * a run minute: every `intervalMinutes` counted from the window start, end INCLUDED (08:00-17:00 every 30 → 08:00, 08:30 … 17:00).
+ * `window` = the time-window field ({ mode: 'inside', start, end, days }); missing / not 'inside' / wrong format → the whole day from 00:00.
+ * start > end crosses midnight and belongs to the start day; start === end = 24 h from start.
+ */
+export function isIntervalTick(intervalMinutes: unknown, window: unknown, nowMs: number): boolean {
+  const interval = Math.floor(Number(intervalMinutes));
+  if (!Number.isFinite(interval) || interval < 1) return false;
+  let config: unknown = window;
+  if (typeof config === 'string') {
+    try { config = JSON.parse(config); } catch { config = null; }
+  }
+  let startMin = 0;
+  let endMin = 24 * 60 - 1;
+  let allowedDays: Set<number> | null = null;
+  if (config && typeof config === 'object' && !Array.isArray(config)) {
+    const { mode, start, end, days } = config as Record<string, unknown>;
+    const s = parseClockMinutes(start);
+    const e = parseClockMinutes(end);
+    if (typeof mode === 'string' && mode.trim().toLowerCase() === 'inside' && s !== null && e !== null) {
+      startMin = s;
+      endMin = s === e ? (s + 24 * 60 - 1) % (24 * 60) : e;
+      allowedDays = parseActiveDays(days);
+    }
+  }
+  const isDayAllowed = (day: number) => !allowedDays || allowedDays.has(day);
+
+  const vnNow = new Date((Number.isFinite(nowMs) ? nowMs : Date.now()) + VN_UTC_OFFSET_MS);
+  const today = vnNow.getUTCDay();
+  const minuteOfDay = vnNow.getUTCHours() * 60 + vnNow.getUTCMinutes();
+
+  let elapsed: number;
+  if (startMin <= endMin) {
+    if (!isDayAllowed(today) || minuteOfDay < startMin || minuteOfDay > endMin) return false;
+    elapsed = minuteOfDay - startMin;
+  } else if (minuteOfDay >= startMin) {
+    if (!isDayAllowed(today)) return false;
+    elapsed = minuteOfDay - startMin;
+  } else if (minuteOfDay <= endMin) {
+    if (!isDayAllowed((today + 6) % 7)) return false;
+    elapsed = minuteOfDay + 24 * 60 - startMin;
+  } else {
+    return false;
+  }
+  return elapsed % interval === 0;
+}
+
 // ─── Zalo message type ────────────────────────────────────────────────────────
 
 const ZALO_MSG_TYPE_KIND = new Map<string, ZaloMessageKind>([

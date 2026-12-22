@@ -283,7 +283,12 @@ function getTriggerSummary(data: any): string {
       const labelPart = count ? tr(' {{count}} nhãn', { count }) : tr(' nhãn bất kỳ');
       return `${action}${labelPart}`;
     }
-    case 'trigger.schedule': return cfg.cronExpression || 'Cron';
+    case 'trigger.schedule': {
+      if (cfg.scheduleMode !== 'interval') return cfg.cronExpression || 'Cron';
+      const w = cfg.activeHours;
+      const range = w && w.mode === 'inside' && w.start && w.end ? ` ${w.start}–${w.end}` : '';
+      return tr('Mỗi {{n}} phút{{range}}', { n: cfg.intervalMinutes || '?', range });
+    }
     case 'trigger.manual': return tr('Chạy thủ công');
     case 'trigger.posWebhook': {
       const platform = POS_PLATFORM_LABELS[cfg.integrationType] || tr('Phần mềm bán hàng');

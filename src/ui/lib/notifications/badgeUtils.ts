@@ -1,5 +1,6 @@
 import { useChatStore } from '@/store/chat/chatStore';
 import { useAppStore } from '@/store/app/appStore';
+import { useChatFolderStore } from '@/store/chat/chatFolderStore';
 
 /**
  * Total unread count for the taskbar badge.
@@ -10,6 +11,7 @@ import { useAppStore } from '@/store/app/appStore';
 export function getFilteredUnreadCount(): number {
   const allContacts = useChatStore.getState().contacts;
   const { isMuted, isInOthers, isZaloHidden } = useAppStore.getState();
+  const { isFolderMuted } = useChatFolderStore.getState();
 
   let total = 0;
   for (const [zaloId, contacts] of Object.entries(allContacts)) {
@@ -18,6 +20,7 @@ export function getFilteredUnreadCount(): number {
       if (isInOthers(zaloId, c.contact_id)) continue;
       if (isZaloHidden(zaloId, c.contact_id)) continue;
       if (isMuted(zaloId, c.contact_id)) continue;
+      if (isFolderMuted(zaloId, c.contact_id)) continue;
       total += c.unread_count;
     }
   }

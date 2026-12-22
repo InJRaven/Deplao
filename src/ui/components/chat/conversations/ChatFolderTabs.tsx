@@ -37,8 +37,9 @@ export default function ChatFolderTabs({ folders, activeId, unreadByFolder, onSe
           >
             {folder.emoji && <span>{folder.emoji}</span>}
             <span className="max-w-[9rem] truncate">{folder.name}</span>
+            {Number(folder.muted) === 1 && <span title={tr('Đã tắt thông báo')}>🔕</span>}
             {unread > 0 && (
-              <span className={`ml-0.5 rounded-full px-1.5 min-w-4 text-center text-9 ${active ? 'bg-primary-foreground/25' : 'bg-blue-600 text-white'}`}>
+              <span className={`ml-0.5 rounded-full px-1.5 min-w-4 text-center text-9 ${active ? 'bg-primary-foreground/25' : Number(folder.muted) === 1 ? 'bg-accent text-muted-foreground' : 'bg-blue-600 text-white'}`}>
                 {unread > 99 ? '99+' : unread}
               </span>
             )}

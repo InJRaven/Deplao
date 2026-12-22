@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import DataAccessor from '@/lib/data/DataAccessor';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
-import { Button, Input, Dialog, DialogHeader, DialogTitle, DialogBody, DialogFooter, DialogClose } from '@/components/ui';
+import { Button, Checkbox, Input, Dialog, DialogHeader, DialogTitle, DialogBody, DialogFooter, DialogClose } from '@/components/ui';
 import { CloseIcon, PlusIcon, TrashIcon } from '@/components/common/icons';
 import { ContactPickerModal, type PickerItem } from '@/components/workflow/editor/ContactPicker';
 import { showConfirm } from '../../common/ConfirmDialog';
@@ -31,6 +31,7 @@ export default function ChatFolderEditorModal({ folder, threads, defaultAccountI
   const notify = useAppStore(s => s.showNotification);
   const [name, setName] = React.useState(folder?.name || '');
   const [emoji, setEmoji] = React.useState(folder?.emoji || '📁');
+  const [muted, setMuted] = React.useState(Number(folder?.muted) === 1);
   const [accountId, setAccountId] = React.useState(
     accounts.some(a => a.zalo_id === defaultAccountId) ? defaultAccountId : (accounts[0]?.zalo_id || ''));
   // account → selected thread ids (starts from what is saved)
@@ -64,7 +65,7 @@ export default function ChatFolderEditorModal({ folder, threads, defaultAccountI
     return () => { cancelled = true; };
   }, [accountId, missingKey]);
 
-  const dirty = name !== (folder?.name || '') || emoji !== (folder?.emoji || '📁')
+  const dirty = name !== (folder?.name || '') || emoji !== (folder?.emoji || '📁') || muted !== (Number(folder?.muted) === 1)
     || Object.keys(selected).some(id => diffIds(initial[id] || [], selected[id] || []).add.length + diffIds(initial[id] || [], selected[id] || []).remove.length > 0);
 
   const save = async () => {
@@ -72,7 +73,7 @@ export default function ChatFolderEditorModal({ folder, threads, defaultAccountI
     if (!cleanName) { notify(tr('Nhập tên thư mục'), 'warning'); return; }
     setSaving(true);
     try {
-      const res: any = await DataAccessor.saveChatFolder({ folder: { id: folder?.id, name: cleanName, emoji: emoji.trim() } });
+      const res: any = await DataAccessor.saveChatFolder({ folder: { id: folder?.id, name: cleanName, emoji: emoji.trim(), muted } });
       const folderId = Number(res?.id || folder?.id);
       if (!res?.success || !(folderId > 0)) throw new Error(res?.error || tr('Không lưu được thư mục'));
       for (const acc of Object.keys(selected)) {
@@ -115,6 +116,13 @@ export default function ChatFolderEditorModal({ folder, threads, defaultAccountI
             <Input value={name} onChange={e => setName(e.target.value)} placeholder={tr('Tên thư mục, vd: Nhóm VIP')} maxLength={60} autoFocus
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} />
           </div>
+
+          <Checkbox
+            checked={muted}
+            onCheckedChange={setMuted}
+            label={tr('Tắt thông báo thư mục này')}
+            description={tr('Tin mới trong các hội thoại của thư mục không phát âm thanh, không hiện thông báo, không tính vào số trên thanh tác vụ (áp dụng cho mọi máy).')}
+          />
 
           {accounts.length > 1 && (
             <div className="flex flex-wrap gap-1">

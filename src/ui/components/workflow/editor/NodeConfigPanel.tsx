@@ -74,6 +74,8 @@ import { CHANNEL_NAME, NodeIconTile, accentStyle, getNodeDescription, getNodeVis
 import TemplateVarPopup from './TemplateVarPopup';
 import { ContactPickerField } from './ContactPicker';
 import { ThreadScopeField } from './ThreadScopeField';
+import { FolderPickerField } from './FolderPickerField';
+import { ThreadMessagesField } from './ThreadMessagesField';
 import { isTriggerType, isVarAvailable, upstreamNodeIds, VarNode } from './templateVars';
 import { pluginFieldsFor } from '../nodes/pluginNodes';
 import { retiredIntegrationOfNode, retiredStepMessage } from '../../../../shared/integrations/retiredIntegrations';
@@ -107,7 +109,7 @@ import { useOverlayMotion } from '@/components/ui/dialog';
  * - 'thread-scope' chats of a message trigger: Tất cả / only / except, writes includeThreadIds + excludeThreadIds
  *                 (see ThreadScopeField; `contactType` / `channel` as for 'contact-picker')
  */
-type FieldType = 'text' | 'textarea' | 'select' | 'number' | 'boolean' | 'json' | 'multiline' | 'cron' | 'html' | 'info' | 'label-picker' | 'assistant-picker' | 'integration-picker' | 'contact-picker' | 'account-picker' | 'file-picker' | 'case-list' | 'chips' | 'choice' | 'time-window' | 'thread-scope';
+type FieldType = 'text' | 'textarea' | 'select' | 'number' | 'boolean' | 'json' | 'multiline' | 'cron' | 'html' | 'info' | 'label-picker' | 'assistant-picker' | 'integration-picker' | 'contact-picker' | 'account-picker' | 'file-picker' | 'case-list' | 'chips' | 'choice' | 'time-window' | 'thread-scope' | 'folder-picker' | 'thread-messages';
 
 interface SelectOption { value: string; label: string }
 
@@ -438,9 +440,25 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
   ],
   'trigger.schedule': [
     {
+      key: 'scheduleMode', label: tr('Kiểu lịch'), type: 'choice',
+      options: [
+        { value: 'cron', label: tr('Theo giờ cố định (Cron)') },
+        { value: 'interval', label: tr('Lặp theo chu kỳ trong khung giờ') },
+      ],
+      desc: tr('"Lặp theo chu kỳ": chạy mỗi N phút, bắt đầu từ giờ bắt đầu tới giờ kết thúc (tính cả giờ kết thúc), giờ Việt Nam. Nếu lượt trước chưa gửi xong thì lượt kế tiếp được bỏ qua.'),
+    },
+    {
+      key: 'intervalMinutes', label: tr('Chu kỳ (phút)'), type: 'number', placeholder: '30', min: 1,
+      desc: tr('Chỉ dùng khi kiểu lịch = "Lặp theo chu kỳ". VD 30 = cứ 30 phút chạy một lần.'),
+    },
+    {
+      key: 'activeHours', label: tr('Khung giờ chạy'), type: 'time-window',
+      desc: tr('Chỉ dùng khi kiểu lịch = "Lặp theo chu kỳ". Chọn "Trong khung giờ", đặt giờ bắt đầu, giờ kết thúc và các thứ. Để "Luôn luôn" = cả ngày từ 00:00.'),
+    },
+    {
       key: 'cronExpression', label: tr('Lịch chạy tự động'), type: 'cron',
       placeholder: '0 8 * * *',
-      desc: tr('Đặt lịch để workflow tự động chạy theo thời gian. Chọn mẫu có sẵn hoặc nhập tùy chỉnh.'),
+      desc: tr('Đặt lịch để workflow tự động chạy theo thời gian. Chọn mẫu có sẵn hoặc nhập tùy chỉnh. Chỉ dùng khi kiểu lịch = "Cron".'),
     },
     {
       key: 'timezone', label: tr('Múi giờ'), type: 'select',
@@ -484,6 +502,10 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
         { value: '1', label: tr('Nhóm') },
       ],
       advanced: true,
+    },
+    {
+      key: 'perThreadMessages', label: tr('Nội dung riêng theo hội thoại'), type: 'thread-messages', section: tr('Nội dung'),
+      desc: tr('Hội thoại nào cần format khác thì thêm ở đây; các hội thoại còn lại nhận nội dung chung ở trên.'),
     },
     {
       key: 'sendDelayMinSeconds', label: tr('Giãn cách gửi tối thiểu (giây)'), type: 'number', section: tr('Tùy chọn'),
@@ -536,9 +558,13 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
       desc: tr('Chọn ảnh từ máy tính để gửi.'),
     },
     {
-      key: 'message', label: tr('Chú thích ảnh (tuỳ chọn)'), type: 'text', section: tr('Nội dung'),
+      key: 'message', label: tr('Chú thích ảnh (tuỳ chọn)'), type: 'textarea', section: tr('Nội dung'),
       placeholder: tr('Đây là bảng giá mới nhất!'),
       desc: tr('Dòng chữ hiển thị kèm ảnh. Có thể để trống.'),
+    },
+    {
+      key: 'perThreadMessages', label: tr('Chú thích riêng theo hội thoại'), type: 'thread-messages', section: tr('Nội dung'),
+      desc: tr('Hội thoại nào cần chú thích khác thì thêm ở đây; các hội thoại còn lại dùng chú thích chung ở trên.'),
     },
     {
       key: 'threadIds', label: tr('Gửi đến hội thoại'), type: 'contact-picker', contactType: 'all', section: tr('Người nhận'),
@@ -546,6 +572,13 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
       placeholder: '{{ $trigger.threadId }}',
       desc: tr('Chọn một hoặc nhiều hội thoại để gửi ảnh. Nếu không chọn, sẽ dùng hội thoại từ trigger.'),
       templateVars: ['$trigger.threadId'],
+    },
+    {
+      key: 'threadIdsExpr', label: tr('Danh sách hội thoại động (nâng cao)'), type: 'text', section: tr('Người nhận'),
+      placeholder: tr('{{ $node.Chọn đối tượng nhận tin.result }}'),
+      desc: tr('Nhập danh sách ID hội thoại dạng JSON, hoặc tham chiếu node "Chọn đối tượng nhận tin" để gửi hàng loạt. Ưu tiên hơn trường chọn hội thoại ở trên.'),
+      templateVars: ['$trigger.threadId'],
+      advanced: true,
     },
     {
       key: 'threadType', label: tr('Loại hội thoại'), type: 'select', section: tr('Người nhận'),
@@ -1101,6 +1134,7 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
         { value: 'friends', label: tr('Bạn bè (danh bạ Zalo)') },
         { value: 'group_members', label: tr('Thành viên nhóm Zalo') },
         { value: 'labels', label: tr('Hội thoại theo nhãn (Local)') },
+        { value: 'folder', label: tr('Hội thoại trong thư mục') },
         { value: 'crm_contacts', label: tr('Liên hệ CRM') },
       ],
       desc: tr('Chọn danh sách người sẽ nhận tin. Nối node này vào node gửi tin rồi đặt trường "Gửi đến hội thoại" thành {{ $node.<tên node này>.result }}.'),
@@ -1121,6 +1155,10 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
       key: 'labelIds', label: tr('Nhãn cần lọc'), type: 'label-picker', labelMode: 'multi', section: tr('Nguồn'),
       desc: tr('Chỉ lấy hội thoại đã gán các nhãn Local này. Chỉ cần điền khi chọn nguồn "Hội thoại theo nhãn".'),
       advanced: true,
+    },
+    {
+      key: 'folderId', label: tr('Thư mục'), type: 'folder-picker', section: tr('Nguồn'),
+      desc: tr('Chỉ cần chọn khi nguồn = "Hội thoại trong thư mục": lấy mọi nhóm / hội thoại của tài khoản trong thư mục này.'),
     },
     {
       key: 'limit', label: tr('Giới hạn số người'), type: 'number', section: tr('Người nhận'),
@@ -4980,6 +5018,17 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
         })()}
         {field.type === 'time-window' && (
           <TimeWindowField value={config[field.key]} onChange={v => update(field.key, v)} />
+        )}
+        {field.type === 'folder-picker' && (
+          <FolderPickerField value={config[field.key] ?? ''} onChange={v => update(field.key, v)} />
+        )}
+        {field.type === 'thread-messages' && (
+          <ThreadMessagesField
+            value={config[field.key]}
+            onChange={v => update(field.key, v)}
+            channel={workflowChannel}
+            preferredAccountIds={workflowPageIds}
+          />
         )}
         {field.type === 'number' && (field.decimal ? (
           <DecimalInput

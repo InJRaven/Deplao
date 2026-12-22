@@ -39,6 +39,7 @@ import { botDisconnectMessage } from '../../../shared/telegram/telegramBotStatus
 import { tr } from '../../../shared/i18n';
 import { accountProfileChanges } from '@/lib/accounts/accountProfileEvent';
 import { bumpAccountOnMessage } from '@/lib/accounts/bumpAccountOnMessage';
+import { useChatFolderStore } from '@/store/chat/chatFolderStore';
 
 // ─── Contact fetch cache (7 days) ────────────────────────────────────────────
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -1545,7 +1546,8 @@ export function useZaloEvents() {
         // When the user turns notifications off on macOS → permission = 'denied' → no sound / popup
         const notifAllowed = !('Notification' in window) || Notification.permission === 'granted';
         if (!suppressNotification && !quietReadingOlder && isFreshForNotify(timestamp)
-          && !isMuted(zaloId, threadId) && !isInOthers(zaloId, threadId) && !isZaloHidden(zaloId, threadId)) {
+          && !isMuted(zaloId, threadId) && !isInOthers(zaloId, threadId) && !isZaloHidden(zaloId, threadId)
+          && !useChatFolderStore.getState().isFolderMuted(zaloId, threadId)) {
           if (notifSettings.soundEnabled && notifAllowed) {
             playNotificationSound(notifSettings.volume);
           }

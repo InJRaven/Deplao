@@ -1400,6 +1400,8 @@ class DatabaseService {
             );
             CREATE INDEX IF NOT EXISTS idx_cft_owner ON chat_folder_threads(owner_zalo_id, thread_id);
         `);
+        // Folder muted = no sound / popup / taskbar badge for its conversations (26.12.4)
+        try { this.exec(`ALTER TABLE chat_folders ADD COLUMN muted INTEGER NOT NULL DEFAULT 0`); } catch {}
 
         // ─── Workflow Engine Tables ────────────────────────────────────────────
         this.exec(`
@@ -5408,6 +5410,8 @@ class DatabaseService {
         anyLocalLabel?: boolean;
         /** Only the conversations of this chat folder (chat_folder_threads). */
         folderId?: number;
+        /** Leave out conversations that are in any chat folder (they live in their folder tab). */
+        excludeFolderThreads?: boolean;
         limit?: number;
         offset?: number;
     }): Contact[] {
@@ -5487,6 +5491,10 @@ class DatabaseService {
             conditions.push(`EXISTS (SELECT 1 FROM chat_folder_threads cft
                 WHERE cft.folder_id = ? AND cft.owner_zalo_id = contacts.owner_zalo_id AND cft.thread_id = contacts.contact_id)`);
             params.push(folderId);
+        }
+        if (opts?.excludeFolderThreads) {
+            conditions.push(`NOT EXISTS (SELECT 1 FROM chat_folder_threads cft
+                WHERE cft.owner_zalo_id = contacts.owner_zalo_id AND cft.thread_id = contacts.contact_id)`);
         }
 
         const where = conditions.join(' AND ');
@@ -8415,9 +8423,9 @@ class DatabaseService {
 
     // ─── Chat folders ────────────────────────────────────────────────────────
 
-    public getChatFolders(): { id: number; name: string; emoji: string; sort_order: number }[] {
+    public getChatFolders(): { id: number; name: string; emoji: string; sort_order: number; muted: number }[] {
         if (!this.initialized) return [];
-        return this.query<any>(`SELECT id, name, emoji, sort_order FROM chat_folders ORDER BY sort_order, id`);
+        return this.query<any>(`SELECT id, name, emoji, sort_order, muted FROM chat_folders ORDER BY sort_order, id`);
     }
 
     /** Folder members; `ownerIds` = only these accounts (employee: the assigned accounts). */
@@ -8429,18 +8437,19 @@ class DatabaseService {
     }
 
     /** Create (no id) or rename a folder → its id (-1 = error). A new folder goes last. */
-    public saveChatFolder(folder: { id?: number; name: string; emoji?: string }): number {
+    public saveChatFolder(folder: { id?: number; name: string; emoji?: string; muted?: boolean }): number {
         if (!this.initialized) return -1;
         const name = String(folder.name || '').trim().slice(0, 60);
         if (!name) return -1;
         const emoji = String(folder.emoji || '').slice(0, 16);
         const now = Date.now();
+        const muted = folder.muted === undefined ? null : (folder.muted ? 1 : 0);
         if (folder.id) {
-            this.run(`UPDATE chat_folders SET name=?, emoji=?, updated_at=? WHERE id=?`, [name, emoji, now, folder.id]);
+            this.run(`UPDATE chat_folders SET name=?, emoji=?, muted=COALESCE(?, muted), updated_at=? WHERE id=?`, [name, emoji, muted, now, folder.id]);
             return folder.id;
         }
         const last = this.queryOne<any>(`SELECT COALESCE(MAX(sort_order), -1) AS m FROM chat_folders`)?.m ?? -1;
-        this.run(`INSERT INTO chat_folders (name, emoji, sort_order, created_at, updated_at) VALUES (?,?,?,?,?)`, [name, emoji, last + 1, now, now]);
+        this.run(`INSERT INTO chat_folders (name, emoji, sort_order, muted, created_at, updated_at) VALUES (?,?,?,?,?,?)`, [name, emoji, last + 1, muted ?? 0, now, now]);
         return this.queryOne<any>(`SELECT last_insert_rowid() AS id`)?.id ?? -1;
     }
 

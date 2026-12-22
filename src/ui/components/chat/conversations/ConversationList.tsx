@@ -268,7 +268,7 @@ export default function ConversationList() {
   /** Only 1:1 conversations / only groups (⋮ menu), used together with every other filter. */
   const [threadKind, setThreadKind] = useState<ConversationThreadKind>('all');
   // Chat folders (Telegram-like tabs, shared through Boss): the open folder, used together with the other filters
-  const { folders: chatFolders, threads: chatFolderThreads, index: chatFolderIndex, reload: reloadChatFolders } =
+  const { folders: chatFolders, threads: chatFolderThreads, index: chatFolderIndex, members: chatFolderMembers, reload: reloadChatFolders } =
     useChatFolders(allAccountsList.map(a => a.zalo_id).join(','));
   const [activeFolderId, setActiveFolderId] = useState<number | null>(null);
   /** Folder editor: undefined = closed, null = new folder. */
@@ -284,6 +284,9 @@ export default function ConversationList() {
   useEffect(() => {
     if (activeFolderId != null && !chatFolders.some(f => f.id === activeFolderId)) setActiveFolderId(null);
   }, [chatFolders, activeFolderId]);
+  // A conversation in any folder lives only in its folder tab: hidden from every other list, except while searching
+  const hideFolderChats = activeFolderId == null && !search;
+  const inSomeFolder = (owner: string, threadId: string) => chatFolderMembers.has(folderMemberKey(owner, threadId));
   const activeFolderMembers = useMemo(
     () => (activeFolderId != null ? (chatFolderIndex.get(activeFolderId) || new Set<string>()) : null),
     [activeFolderId, chatFolderIndex]);
@@ -456,6 +459,7 @@ export default function ConversationList() {
       toTs: dateRange?.toTs,
       contactType: threadKind !== 'all' ? threadKind : undefined,
       folderId: activeFolderId ?? undefined,
+      excludeFolderThreads: hideFolderChats || undefined,
     };
 
     // Label tab: filtered in the DB too (before, only in memory on the loaded pages → labelled conversations on a later page were missing).
@@ -523,7 +527,7 @@ export default function ConversationList() {
     // Label tab: re-query when the selection / labels change (assigning a label reloads the thread map)
     filter === 'label' ? `${effectiveFilterLabelSource}|${filterLabelMode}|${filterLabelIds.join(',')}` : '',
     filter === 'label' ? (effectiveFilterLabelSource === 'local' ? localLabelThreadMapByAccount : allLabels) : null,
-    activeFolderId, activeFolderId != null ? chatFolderThreads : null]);
+    activeFolderId, (activeFolderId != null || hideFolderChats) ? chatFolderThreads : null]);
 
   // A filtered DB query is a snapshot. Selection immediately clears unread in
   // the Zustand store, so overlay the live item before rendering; otherwise a
@@ -1136,12 +1140,14 @@ export default function ConversationList() {
   // Do not count unread of conversations in the "Khác" folder
   const unreadCount = accountContacts.reduce((s, c) => {
     if (othersConversations.has(c.contact_id)) return s;
+    if (inSomeFolder(activeAccountId || '', c.contact_id)) return s; // counted on its folder tab
     if (hiddenAccounts[activeAccountId || '']?.has(c.contact_id)) return s; // hidden conversations: not counted as unread
     return s + (c.unread_count > 0 ? 1 : 0);
   }, 0);
   // Separate unread for the "Khác" folder: only used to show the red dot
   const othersUnreadCount = accountContacts.reduce((s, c) => {
     if (!othersConversations.has(c.contact_id) || isTelegramNonMember(c)) return s;
+    if (inSomeFolder(activeAccountId || '', c.contact_id)) return s;
     return s + (c.unread_count > 0 ? 1 : 0);
   }, 0);
   // Number of conversations in "Khác (lưu trữ)" (Other (archived)): by the flag in the DB (including pages not loaded yet). Previously it only counted the loaded part (menu 172,
@@ -1279,7 +1285,8 @@ export default function ConversationList() {
       || filter === 'unreplied' || filter === 'label' || !!dateRange || threadKind !== 'all' || activeFolderId != null;
     const rawSource = ((hasDbFilter ? dbFilteredContactsWithLiveState : null) ?? accountContactsWithPinned)
       // Folder: re-applied on live data (removed from the folder → gone at once; DB snapshot not back yet → loaded rows only)
-      .filter(c => !activeFolderMembers || activeFolderMembers.has(folderMemberKey(c.owner_zalo_id || activeAccountId || '', c.contact_id)));
+      .filter(c => !activeFolderMembers || activeFolderMembers.has(folderMemberKey(c.owner_zalo_id || activeAccountId || '', c.contact_id)))
+      .filter(c => !hideFolderChats || !chatFolderMembers.has(folderMemberKey(c.owner_zalo_id || activeAccountId || '', c.contact_id)));
     // Safety: always remove conversations in "Khác" when not on the "Khác" tab
     const source = (filter === 'others'
       ? rawSource.filter(c => othersConversations.has(c.contact_id))
@@ -1360,7 +1367,7 @@ export default function ConversationList() {
       if (ka.hasDraft && kb.hasDraft) return kb.draftTs - ka.draftTs;
       return kb.time - ka.time;
     });
-  }, [dbFilteredContactsWithLiveState, accountContactsWithPinned, filter, othersConversations, hiddenLocked, filterLabelIds, effectiveFilterLabelSource, filterLabelMode, labels, localLabelThreadMapByAccount, activeAccountId, localPinnedThreads, pinnedThreads, activeThreadId, drafts, draftTimestamps, activeAccountObj, dateRange, channelFilter, search, threadKind, activeFolderMembers, activeFolderId]);
+  }, [dbFilteredContactsWithLiveState, accountContactsWithPinned, filter, othersConversations, hiddenLocked, filterLabelIds, effectiveFilterLabelSource, filterLabelMode, labels, localLabelThreadMapByAccount, activeAccountId, localPinnedThreads, pinnedThreads, activeThreadId, drafts, draftTimestamps, activeAccountObj, dateRange, channelFilter, search, threadKind, activeFolderMembers, activeFolderId, hideFolderChats, chatFolderMembers]);
 
   // The first Zalo label (in the account's label order) of each conversation: computed once when labels change, instead of every row
   // scanning all labels × the conversation list of the label on every render
@@ -1438,7 +1445,8 @@ export default function ConversationList() {
     const hasFilter = channelFilter !== 'all' || !!search || filter === 'unread' || filter === 'others'
       || filter === 'unreplied' || filter === 'label' || !!dateRange || threadKind !== 'all' || activeFolderId != null;
     const rawSource = ((hasFilter && dbFilteredContactsWithLiveState) ? dbFilteredContactsWithLiveState : mergedContacts)
-      .filter(c => !activeFolderMembers || activeFolderMembers.has(folderMemberKey(c.owner_zalo_id || '', c.contact_id)));
+      .filter(c => !activeFolderMembers || activeFolderMembers.has(folderMemberKey(c.owner_zalo_id || '', c.contact_id)))
+      .filter(c => !hideFolderChats || !chatFolderMembers.has(folderMemberKey(c.owner_zalo_id || '', c.contact_id)));
 
     // Account filter (from the sidebar). No filter: each account's My Documents are grouped into 1 shared row at the top of the list
     const accountFiltered = mergedInboxFilterAccount
@@ -1502,12 +1510,13 @@ export default function ConversationList() {
     }
 
     return unreadFiltered;
-  }, [mergedContacts, dbFilteredContactsWithLiveState, mergedInboxFilterAccount, channelFilter, search, filter, filterLabelIds, allOthers, hiddenLocked, allLabels, mergedLabels, effectiveFilterLabelSource, filterLabelMode, localLabelThreadMapByAccount, dateRange, accountOf, threadKind, activeFolderMembers, activeFolderId]);
+  }, [mergedContacts, dbFilteredContactsWithLiveState, mergedInboxFilterAccount, channelFilter, search, filter, filterLabelIds, allOthers, hiddenLocked, allLabels, mergedLabels, effectiveFilterLabelSource, filterLabelMode, localLabelThreadMapByAccount, dateRange, accountOf, threadKind, activeFolderMembers, activeFolderId, hideFolderChats, chatFolderMembers]);
 
   const mergedUnreadCount = mergedContacts
     ? mergedContacts.reduce((s, c) => {
         const ownerOthers = (allOthers[c.owner_zalo_id!] || new Set()) as Set<string>;
         if (ownerOthers.has(c.contact_id)) return s;
+        if (inSomeFolder(c.owner_zalo_id || '', c.contact_id)) return s;
         return s + (c.unread_count > 0 ? 1 : 0);
       }, 0) : 0;
 
@@ -1515,6 +1524,7 @@ export default function ConversationList() {
     ? mergedContacts.reduce((s, c) => {
         const ownerOthers = (allOthers[c.owner_zalo_id!] || new Set()) as Set<string>;
         if (!ownerOthers.has(c.contact_id) || isTelegramNonMember(c)) return s;
+        if (inSomeFolder(c.owner_zalo_id || '', c.contact_id)) return s;
         return s + (c.unread_count > 0 ? 1 : 0);
       }, 0) : 0;
 

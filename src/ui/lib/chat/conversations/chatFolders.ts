@@ -9,6 +9,8 @@ export interface ChatFolder {
   name: string;
   emoji: string;
   sort_order: number;
+  /** 1 = notifications of its conversations are off. */
+  muted?: number;
 }
 
 export interface ChatFolderThread {

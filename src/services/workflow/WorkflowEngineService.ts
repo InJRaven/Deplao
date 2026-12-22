@@ -24,7 +24,7 @@ import { Reactions } from 'zca-js';
 import { requestAICompletion } from '../ai/AIProviderAdapter';
 import { automationsPausedAfterRestore } from '../cloudflare/restoreGate';
 import {
-  parseIdList, isExcludedId, isThreadAllowed, isWithinActiveHours, classifyZaloMessageType, normalizeMessageTypes,
+  parseIdList, isExcludedId, isThreadAllowed, isWithinActiveHours, isIntervalTick, classifyZaloMessageType, normalizeMessageTypes,
   mentionsAccount, hasSenderRoleFilter, normalizeZaloUid, resolveZaloGroupRole, isRoleAllowed,
   parseCooldownMs, zaloMessageText,
 } from './triggerFilters';
@@ -381,6 +381,8 @@ class WorkflowEngineService {
   private static instance: WorkflowEngineService;
   private workflows: Map<string, Workflow> = new Map();
   private cronJobs: Map<string, cron.ScheduledTask> = new Map();
+  /** Scheduled workflows still running their previous turn (a turn is skipped instead of overlapping, e.g. a long bulk send). */
+  private scheduleRunning: Set<string> = new Set();
 
   /** Debounce timers for trigger.message - key = workflowId:threadId */
   private debounceTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
@@ -765,22 +767,32 @@ class WorkflowEngineService {
     if (!this.isRunnableWorkflow(wf)) return;
     const scheduleNode = wf.nodes.find(n => n.type === 'trigger.schedule');
     if (!scheduleNode) return;
-    const expr: string = scheduleNode.config.cronExpression || '';
+    const cfg = scheduleNode.config || {};
+    // 'interval' = "Lặp theo chu kỳ": every N minutes inside a time window (checked every minute, Vietnam time; isIntervalTick)
+    const intervalMode = cfg.scheduleMode === 'interval';
+    const expr: string = intervalMode ? '* * * * *' : (cfg.cronExpression || '');
     if (!expr || !cron.validate(expr)) return;
+    if (intervalMode && !(Math.floor(Number(cfg.intervalMinutes)) >= 1)) return;
 
-    const tz = scheduleNode.config.timezone || 'Asia/Ho_Chi_Minh';
+    const tz = intervalMode ? 'Asia/Ho_Chi_Minh' : (cfg.timezone || 'Asia/Ho_Chi_Minh');
     const task = cron.schedule(expr, () => {
+      if (intervalMode && !isIntervalTick(cfg.intervalMinutes, cfg.activeHours, Date.now())) return;
       // Just restored the DB from Cloudflare: wait for the user to confirm the old machine is off (avoids two machines running the schedules at once).
       if (automationsPausedAfterRestore()) {
         Logger.warn(`[WorkflowEngine] Cron "${wf.name}" skipped: automations paused after restore`);
         return;
       }
+      if (this.scheduleRunning.has(wf.id)) {
+        Logger.warn(`[WorkflowEngine] Cron "${wf.name}" skipped: the previous run has not finished yet`);
+        return;
+      }
+      this.scheduleRunning.add(wf.id);
       this.executeWorkflow(wf, {}, 'trigger.schedule').catch(err => {
         Logger.error(`[WorkflowEngine] Cron error in "${wf.name}": ${err.message}`);
-      });
+      }).finally(() => this.scheduleRunning.delete(wf.id));
     }, { timezone: tz });
     this.cronJobs.set(wf.id, task);
-    Logger.log(`[WorkflowEngine] Cron registered for "${wf.name}" - ${expr}`);
+    Logger.log(`[WorkflowEngine] Cron registered for "${wf.name}" - ${intervalMode ? `every ${cfg.intervalMinutes} min, window ${JSON.stringify(cfg.activeHours || 'all day')}` : expr}`);
   }
 
   private unregisterCron(workflowId: string): void {
@@ -2497,6 +2509,7 @@ class WorkflowEngineService {
           const tally = newSendTally();
           await this.forEachRecipient(cfg, ctx, _wf, targetThreadIds, async (tid) => {
             const api = this.getApi(ctx.pageId);
+            const threadType = this.recipientThreadType(cfg, ctx.pageId, tid);
             try {
               for (let i = 0; i < segments.length; i++) {
                 const seg = segments[i];
@@ -2543,12 +2556,16 @@ class WorkflowEngineService {
         }
 
         // ─── Plain text: loop over several threads ────────────────────────────
-        if (!String(cfg.message ?? '').trim()) throw new Error(tr('[zalo.sendMessage] Nội dung tin nhắn đang trống'));
+        const perThread = this.perThreadMessages(cfg, ctx);
+        if (!String(cfg.message ?? '').trim() && !targetThreadIds.every(tid => perThread[tid]?.trim())) {
+          throw new Error(tr('[zalo.sendMessage] Nội dung tin nhắn đang trống'));
+        }
         const tally = newSendTally();
         await this.forEachRecipient(cfg, ctx, _wf, targetThreadIds, async (tid) => {
           const api = this.getApi(ctx.pageId);
+          const threadType = this.recipientThreadType(cfg, ctx.pageId, tid);
           try {
-            const result = await api.sendMessage({ msg: cfg.message }, tid, threadType);
+            const result = await api.sendMessage({ msg: perThread[tid]?.trim() ? perThread[tid] : cfg.message }, tid, threadType);
             tally.sent++;
             tally.lastMsgId = (result as any)?.message?.msgId || tally.lastMsgId;
             Logger.log(`[WorkflowEngine] zalo.sendMessage to ${tid}: success=true, msgId=${(result as any)?.message?.msgId}`);
@@ -2586,11 +2603,14 @@ class WorkflowEngineService {
         const continueOnError = cfg.continueOnError === true;
         if (!targetThreadIds.length) return this.noRecipientsOutput(cfg, node.type);
         if (!String(cfg.filePath || '').trim()) throw new Error(tr('[zalo.sendImage] Chưa chọn ảnh cần gửi'));
+        const perThread = this.perThreadMessages(cfg, ctx);
         const tally = newSendTally();
         await this.forEachRecipient(cfg, ctx, _wf, targetThreadIds, async (tid) => {
           const api = this.getApi(ctx.pageId);
+          const threadType = this.recipientThreadType(cfg, ctx.pageId, tid);
           try {
-            const result = await api.sendMessage({ msg: cfg.message || '', attachments: [cfg.filePath] }, tid, threadType);
+            const caption = perThread[tid]?.trim() ? perThread[tid] : (cfg.message || '');
+            const result = await api.sendMessage({ msg: caption, attachments: [cfg.filePath] }, tid, threadType);
             tally.sent++;
             tally.lastMsgId = (result as any)?.attachment?.[0]?.msgId || tally.lastMsgId;
             Logger.log(`[WorkflowEngine] zalo.sendImage to ${tid}: success=true`);
@@ -2614,6 +2634,7 @@ class WorkflowEngineService {
         const tally = newSendTally();
         await this.forEachRecipient(cfg, ctx, _wf, targetThreadIds, async (tid) => {
           const api = this.getApi(ctx.pageId);
+          const threadType = this.recipientThreadType(cfg, ctx.pageId, tid);
           try {
             await api.sendMessage({ msg: '', attachments: [cfg.filePath] }, tid, threadType);
             tally.sent++;
@@ -5038,6 +5059,32 @@ class WorkflowEngineService {
     }
   }
 
+  /**
+   * Conversation type for ONE recipient: '0' / '1' chosen in the node (or filled from the trigger) wins. Empty (schedule / manual
+   * trigger: no $trigger.threadType) → the contact's own type in the DB, so a bulk send to a folder mixing groups and 1:1 chats works.
+   */
+  private recipientThreadType(cfg: Record<string, any>, owner: string | undefined, threadId: string): number {
+    const raw = String(cfg.threadType ?? '').trim();
+    if (raw === '0' || raw === '1') return Number(raw);
+    try {
+      return owner && DatabaseService.getInstance().getContactById(owner, threadId)?.contact_type === 'group' ? 1 : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  /** "Nội dung riêng theo hội thoại" (cfg.perThreadMessages { threadId: text }), {{ }} filled like the shared message. */
+  private perThreadMessages(cfg: Record<string, any>, ctx: ExecutionContext): Record<string, string> {
+    let raw: unknown = cfg.perThreadMessages;
+    if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch { return {}; } }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out: Record<string, string> = {};
+    for (const [tid, text] of Object.entries(raw as Record<string, unknown>)) {
+      if (tid && typeof text === 'string' && text.trim()) out[tid] = this.renderTemplate(text, ctx);
+    }
+    return out;
+  }
+
   private resolveTargetThreadIds(cfg: Record<string, any>, triggerThreadId?: string): string[] {
     if (cfg.threadIds) {
       try {
@@ -5112,6 +5159,16 @@ class WorkflowEngineService {
         const unique = [...new Set(filtered.map(r => String(r.thread_id)).filter(Boolean))].filter(notExcluded).slice(0, limit);
         threadIds = unique;
         items = unique.map(t => ({ threadId: t, name: t }));
+        break;
+      }
+      case 'folder': {
+        // Chat folder (shared, chat_folder_threads): the conversations of this account in the folder
+        const folderId = Number(cfg.folderId);
+        if (!(folderId > 0)) throw new Error(tr('[logic.forEachContact] Chưa chọn thư mục'));
+        const rows = db.getChatFolderThreads([owner]).filter(r => Number(r.folder_id) === folderId);
+        const unique = [...new Set(rows.map(r => String(r.thread_id)).filter(Boolean))].filter(notExcluded).slice(0, limit);
+        threadIds = unique;
+        items = unique.map(t => ({ threadId: t, name: db.getContactById(owner, t)?.display_name || t }));
         break;
       }
       case 'crm_contacts': {

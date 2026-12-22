@@ -31,6 +31,7 @@ import { getFilteredUnreadCount } from '@/lib/notifications/badgeUtils';
 import { applyRepeatedFbMessage } from '@/lib/chat/facebook/repeatedFbMessage';
 import { ImageIcon, PaletteIcon, PaperclipIcon } from '@/components/common/icons';
 import { tr } from '../../../shared/i18n';
+import { useChatFolderStore } from '@/store/chat/chatFolderStore';
 
 /** Employee mode: Facebook events are relays from the Boss (the Facebook session only runs on the Boss). */
 function isEmployeeMode(): boolean {
@@ -397,7 +398,8 @@ export function useChatEvents(): void {
         const { isMuted, isInOthers, isZaloHidden, getNotifSettingsForAccount } = appState;
         // Only a new message rings: one re-sent by Messenger's sync after a reconnect / history load is just stored
         if ((!onScreen || !windowFocused) && isFreshForNotify(normalized.timestamp)
-          && !isMuted(fbAccountId, threadId) && !isInOthers(fbAccountId, threadId) && !isZaloHidden(fbAccountId, threadId)) {
+          && !isMuted(fbAccountId, threadId) && !isInOthers(fbAccountId, threadId) && !isZaloHidden(fbAccountId, threadId)
+          && !useChatFolderStore.getState().isFolderMuted(fbAccountId, threadId)) {
           const fbNotifSettings = getNotifSettingsForAccount(fbAccountId);
           const notifAllowed = !('Notification' in window) || Notification.permission === 'granted';
           if (fbNotifSettings.soundEnabled && notifAllowed) {

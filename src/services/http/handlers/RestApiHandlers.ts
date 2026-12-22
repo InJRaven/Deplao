@@ -263,6 +263,7 @@ export const handlers = {
       labelMode: params.labelMode === 'all' ? 'all' : undefined,
       anyLocalLabel: flag(params.anyLocalLabel),
       folderId: positive(params.folderId),
+      excludeFolderThreads: flag(params.excludeFolderThreads),
       limit: positive(params.limit),
       offset: positive(params.offset),
     }) || [];

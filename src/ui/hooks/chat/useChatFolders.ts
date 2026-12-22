@@ -1,31 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import DataAccessor from '@/lib/data/DataAccessor';
-import { buildFolderIndex, type ChatFolder, type ChatFolderThread } from '@/lib/chat/conversations/chatFolders';
+import { useEffect } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import { useChatFolderStore } from '@/store/chat/chatFolderStore';
 
 /**
- * Chat folders of the conversation list: loaded through DataAccessor (Boss: IPC, employee: REST), reloaded on
- * `chat-folders-changed` (Boss event, relayed to employees) and when `reloadKey` changes (account / workspace switch).
+ * Chat folders for the conversation list: reads the app-wide store (src/ui/store/chat/chatFolderStore.ts) and reloads it
+ * when `reloadKey` changes (account / workspace switch). The store itself listens for `chat-folders-changed`.
  */
 export function useChatFolders(reloadKey: string) {
-  const [folders, setFolders] = useState<ChatFolder[]>([]);
-  const [threads, setThreads] = useState<ChatFolderThread[]>([]);
-
-  const reload = useCallback(async () => {
-    const res = await DataAccessor.getChatFolders().catch(() => null);
-    if (!res?.success) return; // read error: keep what is on screen
-    setFolders(res.folders || []);
-    setThreads(res.threads || []);
-  }, []);
-
-  useEffect(() => { void reload(); }, [reload, reloadKey]);
-
-  useEffect(() => {
-    const onChanged = () => { void reload(); };
-    window.addEventListener('chat-folders-changed', onChanged);
-    return () => window.removeEventListener('chat-folders-changed', onChanged);
-  }, [reload]);
-
-  const index = useMemo(() => buildFolderIndex(threads), [threads]);
-
-  return { folders, threads, index, reload };
+  const state = useChatFolderStore(useShallow(s => ({
+    folders: s.folders, threads: s.threads, index: s.index, members: s.members, reload: s.load,
+  })));
+  useEffect(() => { void useChatFolderStore.getState().load(); }, [reloadKey]);
+  return state;
 }

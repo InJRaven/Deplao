@@ -7,6 +7,7 @@
  */
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
+import { useChatFolderStore } from '@/store/chat/chatFolderStore';
 import { visibleAccountsNow } from '@/hooks/accounts/useVisibleAccounts';
 import { isAccountDragging, shouldBumpAccount } from './accountBump';
 
@@ -38,7 +39,7 @@ export function bumpAccountOnMessage(accountId: string, incoming: IncomingForBum
       visibleAccountIds: visible.map((a) => a.zalo_id),
       silent: incoming.silent,
       onScreen: incoming.onScreen,
-      muted: app.isMuted(accountId, incoming.threadId),
+      muted: app.isMuted(accountId, incoming.threadId) || useChatFolderStore.getState().isFolderMuted(accountId, incoming.threadId),
       inOthers: app.isInOthers(accountId, incoming.threadId),
       hidden: app.isZaloHidden(accountId, incoming.threadId),
       msgType: incoming.msgType,

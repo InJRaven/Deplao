@@ -195,7 +195,7 @@ export function registerDatabaseIpc() {
         }
     });
 
-    ipcMain.handle('db:getContactsFiltered', async (_event, params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; unrepliedOnly?: boolean; fromTs?: number; toTs?: number; contactType?: 'user' | 'group'; contactIds?: string[]; localLabelIds?: number[]; labelMode?: 'all' | 'any'; anyLocalLabel?: boolean; folderId?: number; limit?: number; offset?: number }) => {
+    ipcMain.handle('db:getContactsFiltered', async (_event, params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; unrepliedOnly?: boolean; fromTs?: number; toTs?: number; contactType?: 'user' | 'group'; contactIds?: string[]; localLabelIds?: number[]; labelMode?: 'all' | 'any'; anyLocalLabel?: boolean; folderId?: number; excludeFolderThreads?: boolean; limit?: number; offset?: number }) => {
         try {
             if (isEmployeeMode()) return { success: true, contacts: [] };
             const contacts = await DatabaseService.getInstance().getContactsFilteredAsync(params.zaloId, params);
@@ -1121,7 +1121,7 @@ export function registerDatabaseIpc() {
             return { success: true, folders: db.getChatFolders(), threads: db.getChatFolderThreads() };
         } catch (error: any) { return { success: false, error: error.message, folders: [], threads: [] }; }
     });
-    ipcMain.handle('db:saveChatFolder', async (_event, { folder }: { folder: { id?: number; name: string; emoji?: string } }) => {
+    ipcMain.handle('db:saveChatFolder', async (_event, { folder }: { folder: { id?: number; name: string; emoji?: string; muted?: boolean } }) => {
         try {
             const id = DatabaseService.getInstance().saveChatFolder(folder || { name: '' });
             if (id <= 0) return { success: false, error: tr('Tên thư mục không hợp lệ') };
