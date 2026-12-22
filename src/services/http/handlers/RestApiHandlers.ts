@@ -241,6 +241,13 @@ export const handlers = {
       const n = Number(value);
       return Number.isFinite(n) && n > 0 ? n : undefined;
     };
+    // "a,b,c" (DataAccessor) or a JSON / real array → string ids (DatabaseService caps at 200)
+    const list = (value: unknown): string[] => {
+      let v: unknown = value;
+      if (typeof v === 'string' && v.trim().startsWith('[')) { try { v = JSON.parse(v); } catch { /* comma list */ } }
+      const arr = Array.isArray(v) ? v : String(v ?? '').split(',');
+      return arr.map(x => String(x).trim()).filter(Boolean).slice(0, 200);
+    };
     const rows = db().getContactsFiltered(String(zaloId), {
       channel: params.channel ? String(params.channel) : undefined,
       search: params.search ? String(params.search) : undefined,
@@ -251,6 +258,11 @@ export const handlers = {
       fromTs: positive(params.fromTs),
       toTs: positive(params.toTs),
       contactType: params.contactType === 'user' || params.contactType === 'group' ? params.contactType : undefined,
+      contactIds: params.contactIds != null ? list(params.contactIds) : undefined,
+      localLabelIds: params.localLabelIds != null ? list(params.localLabelIds).map(Number) : undefined,
+      labelMode: params.labelMode === 'all' ? 'all' : undefined,
+      anyLocalLabel: flag(params.anyLocalLabel),
+      folderId: positive(params.folderId),
       limit: positive(params.limit),
       offset: positive(params.offset),
     }) || [];
@@ -595,6 +607,14 @@ export const handlers = {
     // No account passed (Settings → Labels, workflow): shared labels + labels of EVERY assigned account, the IPC path returns
     // every label on the machine; previously Boss returned the labels of the FIRST assigned account (the second account's labels were missing)
     return success({ items: labelsVisibleToAccounts(db().getLocalLabels() || [], assignedIds(employee)) });
+  },
+
+  /** Chat folders (shared) + their conversations of the employee's assigned accounts only. */
+  getChatFolders(employee: RegisteredEmployee): JsonResponse {
+    return success({
+      folders: db().getChatFolders(),
+      threads: db().getChatFolderThreads(assignedIds(employee)),
+    });
   },
 
   getLabelThreads(employee: RegisteredEmployee, params: any): JsonResponse {

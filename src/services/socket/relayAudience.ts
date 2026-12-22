@@ -37,6 +37,7 @@ const NOBODY: RelayAudience = { kind: 'nobody' };
  */
 export const GLOBAL_RELAY_CHANNELS: ReadonlySet<string> = new Set([
   'db:localLabelChanged', // shared label definitions (the local_labels table is not per account)
+  'db:chatFoldersChanged', // only { action }: each machine reloads the folders it may see
   'workflow:executed', // workflow run / save state
   'workflow:changed', // the workflow list changed (only id + action): each machine reloads its own list, filtered by permission
   // Ship Nhanh connection signal (no customer data / page list): every machine refreshes its own state

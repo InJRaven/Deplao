@@ -71,3 +71,26 @@ export function othersFolderCount(
   }
   return total;
 }
+
+/**
+ * Conversation ids of one account that carry the selected Zalo labels (labels[].conversations, groups prefixed "g"),
+ * so the label tab can query the DB (pages not loaded yet included). `selectedTexts` null = any label of the account;
+ * 'all' = in every selected label, 'any' = in at least one. Labels are matched by text (merged inbox: same name = same label).
+ */
+export function zaloLabelThreadIds(
+  ownerLabels: ReadonlyArray<{ text: string; conversations?: string[] }>,
+  selectedTexts: string[] | null,
+  mode: 'all' | 'any',
+): string[] {
+  const idsOf = (texts: string[] | null) => {
+    const out = new Set<string>();
+    for (const l of ownerLabels) {
+      if (texts && !texts.includes(l.text)) continue;
+      for (const id of l.conversations || []) out.add(String(id).replace(/^g/, ''));
+    }
+    return out;
+  };
+  if (!selectedTexts || mode === 'any' || selectedTexts.length <= 1) return [...idsOf(selectedTexts)];
+  const sets = selectedTexts.map(t => idsOf([t]));
+  return [...sets[0]].filter(id => sets.every(s => s.has(id)));
+}

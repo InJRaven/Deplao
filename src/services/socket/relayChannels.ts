@@ -69,6 +69,7 @@ export const RELAY_CHANNELS: readonly string[] = Object.freeze([
   // ─── Conversation settings / labels / quick messages / CRM ─────────────────────
   'db:localLabelChanged',
   'db:localLabelThreadChanged',
+  'db:chatFoldersChanged', // chat folders (shared, no account id: each machine reloads its own view)
   'db:pinnedMessageChanged',
   'db:localQuickMessageChanged',
   'db:pinnedConversationChanged',

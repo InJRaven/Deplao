@@ -181,7 +181,7 @@ export interface ScopedTablePolicy {
 }
 
 /** Bump when SCOPED_TABLES changes → machines using a scoped sync take a new base snapshot under the new rules. */
-export const SCOPE_POLICY_VERSION = 2;
+export const SCOPE_POLICY_VERSION = 3;
 
 const own = (table: string, time?: string): ScopedTablePolicy => ({ table, account: { kind: 'account', column: 'owner_zalo_id' }, time });
 const byAccount = (table: string, column: string, time?: string): ScopedTablePolicy => ({ table, account: { kind: 'account', column }, time });
@@ -204,6 +204,7 @@ const childOf = (table: string, column: string, parent: string, parentKey = 'id'
 export const SCOPED_TABLES: ReadonlyArray<ScopedTablePolicy> = [
     // ── Theo owner_zalo_id ──
     own('bank_cards'),
+    own('chat_folder_threads'),
     own('contacts'),
     own('crm_campaign_contacts'),
     own('crm_campaigns'),

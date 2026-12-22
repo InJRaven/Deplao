@@ -451,9 +451,16 @@ export class DataAccessor {
   static async getContactsFiltered(params: {
     zaloId: string; channel?: string; search?: string; unreadOnly?: boolean; othersOnly?: boolean; excludeOthers?: boolean;
     unrepliedOnly?: boolean; fromTs?: number; toTs?: number; contactType?: 'user' | 'group'; limit?: number; offset?: number;
+    /** ≤ 200 ids (REST sends them comma-separated). */
+    contactIds?: string[]; localLabelIds?: number[]; labelMode?: 'all' | 'any'; anyLocalLabel?: boolean; folderId?: number;
   }): Promise<{ success: boolean; contacts: any[]; error?: string; code?: string }> {
     if (isEmployee()) {
-      const res = await rest().get('/api/query/conversations/filtered', params);
+      const { contactIds, localLabelIds, ...rest_ } = params;
+      const res = await rest().get('/api/query/conversations/filtered', {
+        ...rest_,
+        ...(contactIds ? { contactIds: contactIds.join(',') } : {}),
+        ...(localLabelIds ? { localLabelIds: localLabelIds.join(',') } : {}),
+      });
       if (!res.success) return { ...restFail(res), contacts: [] as any[] };
       return { success: true, contacts: restItems(res) };
     }
@@ -813,6 +820,38 @@ export class DataAccessor {
   // ═════════════════════════════════════════════════════════════════
   // QUICK MESSAGES
   // ═════════════════════════════════════════════════════════════════
+
+  // ── Chat folders (shared, stored on Boss; employees read / write through REST) ──
+
+  static async getChatFolders(): Promise<{ success: boolean; error?: string; folders: any[]; threads: any[] }> {
+    if (isEmployee()) {
+      const res = await rest().get('/api/query/chat-folders', {});
+      if (!res.success) return { ...restFail(res), folders: [], threads: [] };
+      return { success: true, folders: res.data?.folders || [], threads: res.data?.threads || [] };
+    }
+    return window.electronAPI.db.getChatFolders();
+  }
+
+  static async saveChatFolder(params: { folder: { id?: number; name: string; emoji?: string } }) {
+    if (isEmployee()) return restWriteResult(await rest().post('/api/command/chat-folders', params));
+    return window.electronAPI.db.saveChatFolder(params);
+  }
+
+  static async deleteChatFolder(params: { id: number }) {
+    if (isEmployee()) return restWriteResult(await rest().delete(`/api/command/chat-folders/${params.id}`));
+    return window.electronAPI.db.deleteChatFolder(params);
+  }
+
+  static async reorderChatFolders(params: { ids: number[] }) {
+    if (isEmployee()) return restWriteResult(await rest().post('/api/command/chat-folders/reorder', params));
+    return window.electronAPI.db.reorderChatFolders(params);
+  }
+
+  /** Add / remove conversations of ONE account in a folder. */
+  static async updateChatFolderThreads(params: { folderId: number; zaloId: string; add?: string[]; remove?: string[] }) {
+    if (isEmployee()) return restWriteResult(await rest().post('/api/command/chat-folders/threads', params));
+    return window.electronAPI.db.updateChatFolderThreads(params);
+  }
 
   static async getLocalQuickMessages(params: { zaloId: string }) {
     if (isEmployee()) {

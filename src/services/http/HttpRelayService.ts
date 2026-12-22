@@ -1775,6 +1775,9 @@ class HttpRelayService {
                 return this.json(res, 200, this.getCachedRestResult(method, pathname, employee.employee_id,
                     () => restHandlers.getLabels(employee, params), params));
             }
+            if (method === 'GET' && pathname === '/api/query/chat-folders') {
+                return this.json(res, 200, restHandlers.getChatFolders(employee));
+            }
             if (method === 'GET' && pathname === '/api/query/label-threads') {
                 return this.json(res, 200, this.getCachedRestResult(method, pathname, employee.employee_id,
                     () => restHandlers.getLabelThreads(employee, params), params));
@@ -2472,6 +2475,25 @@ class HttpRelayService {
         if (unpinPath && isDelete) {
             if (!zaloId) return accountRequired();
             return this.invokeBossIpc('db:unpinMessage', { zaloId, threadId: String(params.threadId || ''), msgId: unpinPath[0] });
+        }
+
+        // ── Chat folders (shared definitions; conversations per account: zaloId was checked against the assigned accounts) ──
+        if (pathname === '/api/command/chat-folders' && !isDelete) {
+            return this.invokeBossIpc('db:saveChatFolder', { folder: params.folder || {} });
+        }
+        if (pathname === '/api/command/chat-folders/reorder') {
+            return this.invokeBossIpc('db:reorderChatFolders', { ids: Array.isArray(params.ids) ? params.ids.map(positiveInt).filter(Boolean) : [] });
+        }
+        if (pathname === '/api/command/chat-folders/threads') {
+            if (!zaloId) return accountRequired();
+            return this.invokeBossIpc('db:updateChatFolderThreads', {
+                folderId: positiveInt(params.folderId), zaloId,
+                add: Array.isArray(params.add) ? params.add : [], remove: Array.isArray(params.remove) ? params.remove : [],
+            });
+        }
+        const folderPath = commandPathParams(pathname, /^\/api\/command\/chat-folders\/(\d+)$/);
+        if (folderPath && isDelete) {
+            return this.invokeBossIpc('db:deleteChatFolder', { id: positiveInt(folderPath[0]) });
         }
 
         // ── Local labels (shared definitions) + attaching labels to conversations (triggers the "label" workflow like the Boss UI) ──

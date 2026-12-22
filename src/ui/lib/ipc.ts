@@ -622,7 +622,7 @@ declare global {
         /** Messages after a timestamp, oldest first (scrolling down a window that does not reach the newest message) */
         getMessagesAfter: (params: { zaloId: string; threadId: string; after: number; limit?: number }) => Promise<{ success: boolean; error?: string; messages?: any[] }>;
         getContacts: (zaloId: string) => Promise<any>;
-        getContactsFiltered: (params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; unrepliedOnly?: boolean; fromTs?: number; toTs?: number; contactType?: 'user' | 'group'; contactIds?: string[]; limit?: number; offset?: number }) => Promise<{ success: boolean; contacts: any[] }>;
+        getContactsFiltered: (params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; unrepliedOnly?: boolean; fromTs?: number; toTs?: number; contactType?: 'user' | 'group'; contactIds?: string[]; localLabelIds?: number[]; labelMode?: 'all' | 'any'; anyLocalLabel?: boolean; folderId?: number; limit?: number; offset?: number }) => Promise<{ success: boolean; contacts: any[] }>;
         /** Workflow contact picker: accent-insensitive search + type filter + paging in the main process */
         searchContactsForPicker: (params: { zaloId: string; search?: string; type?: 'user' | 'group' | 'all'; limit?: number; offset?: number; ids?: string[] }) => Promise<{
           success: boolean;
@@ -730,6 +730,11 @@ declare global {
         getStarredMessages: (params: { zaloIds: string[]; limit?: number; offset?: number }) => Promise<{ success: boolean; items: any[]; hasMore: boolean; error?: string }>;
         setMessageStarred: (params: { zaloId: string; threadId: string; msgId: string; starred: boolean; snapshot?: any }) => Promise<{ success: boolean; error?: string }>;
         // Local Labels
+        getChatFolders: () => Promise<{ success: boolean; error?: string; folders: any[]; threads: any[] }>;
+        saveChatFolder: (params: { folder: { id?: number; name: string; emoji?: string } }) => Promise<{ success: boolean; error?: string; id?: number }>;
+        deleteChatFolder: (params: { id: number }) => Promise<{ success: boolean; error?: string }>;
+        reorderChatFolders: (params: { ids: number[] }) => Promise<{ success: boolean; error?: string }>;
+        updateChatFolderThreads: (params: { folderId: number; zaloId: string; add?: string[]; remove?: string[] }) => Promise<{ success: boolean; error?: string }>;
         getLocalLabels: (params: { zaloId?: string }) => Promise<{ success: boolean; labels: any[] }>;
         upsertLocalLabel: (params: { label: { id?: number; name: string; color: string; textColor?: string; emoji: string; pageIds: string; isActive?: number; sortOrder?: number; shortcut?: string } }) => Promise<{ success: boolean; id?: number; error?: string }>;
         deleteLocalLabel: (params: { id: number }) => Promise<{ success: boolean; error?: string }>;

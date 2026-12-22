@@ -100,7 +100,7 @@ function ContactAvatar({ item, accountId }: { item: Pick<PickerItem, 'id' | 'nam
 
 // ─── Modal ────────────────────────────────────────────────────────────────────
 
-function ContactPickerModal({
+export function ContactPickerModal({
   open, onClose, contactType, contactMode, channel, accountId, preferredAccountIds, value, onChange, knownItems,
 }: {
   open: boolean;

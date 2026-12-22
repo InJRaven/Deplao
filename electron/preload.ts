@@ -423,6 +423,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     setLocalQMOrder: (params: any) => ipcRenderer.invoke('db:setLocalQMOrder', params),
 
     // Local Labels
+    getChatFolders: () => ipcRenderer.invoke('db:getChatFolders', {}),
+    saveChatFolder: (params: any) => ipcRenderer.invoke('db:saveChatFolder', params),
+    deleteChatFolder: (params: any) => ipcRenderer.invoke('db:deleteChatFolder', params),
+    reorderChatFolders: (params: any) => ipcRenderer.invoke('db:reorderChatFolders', params),
+    updateChatFolderThreads: (params: any) => ipcRenderer.invoke('db:updateChatFolderThreads', params),
     getLocalLabels: (params: any) => ipcRenderer.invoke('db:getLocalLabels', params),
     upsertLocalLabel: (params: any) => ipcRenderer.invoke('db:upsertLocalLabel', params),
     deleteLocalLabel: (params: any) => ipcRenderer.invoke('db:deleteLocalLabel', params),
@@ -1272,6 +1277,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       // ─── CRM / Settings real-time sync ──────────────────────────────
       'db:localLabelChanged',
       'db:localLabelThreadChanged',
+      'db:chatFoldersChanged',
       'db:pinnedMessageChanged',
       'db:localQuickMessageChanged',
       'crm:campaignChanged',

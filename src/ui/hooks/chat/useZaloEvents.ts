@@ -2540,6 +2540,9 @@ export function useZaloEvents() {
     unsubs.push(ipc.on('db:localLabelChanged', (data: any) => {
       window.dispatchEvent(new CustomEvent('local-labels-changed', { detail: data }));
     }));
+    unsubs.push(ipc.on('db:chatFoldersChanged', (data: any) => {
+      window.dispatchEvent(new CustomEvent('chat-folders-changed', { detail: data }));
+    }));
     // Assign / remove a label: ConversationList, ChatHeader, MessageInput, CRM reload the labels of the right account (detail.ownerZaloId;
     // bulkAssign mang labelIds / threadIds)
     unsubs.push(ipc.on('db:localLabelThreadChanged', (data: any) => {

@@ -195,7 +195,7 @@ export function registerDatabaseIpc() {
         }
     });
 
-    ipcMain.handle('db:getContactsFiltered', async (_event, params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; unrepliedOnly?: boolean; fromTs?: number; toTs?: number; contactType?: 'user' | 'group'; contactIds?: string[]; limit?: number; offset?: number }) => {
+    ipcMain.handle('db:getContactsFiltered', async (_event, params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; unrepliedOnly?: boolean; fromTs?: number; toTs?: number; contactType?: 'user' | 'group'; contactIds?: string[]; localLabelIds?: number[]; labelMode?: 'all' | 'any'; anyLocalLabel?: boolean; folderId?: number; limit?: number; offset?: number }) => {
         try {
             if (isEmployeeMode()) return { success: true, contacts: [] };
             const contacts = await DatabaseService.getInstance().getContactsFilteredAsync(params.zaloId, params);
@@ -1112,6 +1112,46 @@ export function registerDatabaseIpc() {
     });
 
     // ─── Local Labels ──────────────────────────────────────────────────────
+
+    // ─── Chat folders (shared; employees use REST /api/*/chat-folders → these same handlers on Boss) ───
+    const folderChanged = (action: string) => EventBroadcaster.emit('db:chatFoldersChanged', { action });
+    ipcMain.handle('db:getChatFolders', async () => {
+        try {
+            const db = DatabaseService.getInstance();
+            return { success: true, folders: db.getChatFolders(), threads: db.getChatFolderThreads() };
+        } catch (error: any) { return { success: false, error: error.message, folders: [], threads: [] }; }
+    });
+    ipcMain.handle('db:saveChatFolder', async (_event, { folder }: { folder: { id?: number; name: string; emoji?: string } }) => {
+        try {
+            const id = DatabaseService.getInstance().saveChatFolder(folder || { name: '' });
+            if (id <= 0) return { success: false, error: tr('Tên thư mục không hợp lệ') };
+            folderChanged('save');
+            return { success: true, id };
+        } catch (error: any) { return { success: false, error: error.message }; }
+    });
+    ipcMain.handle('db:deleteChatFolder', async (_event, { id }: { id: number }) => {
+        try {
+            DatabaseService.getInstance().deleteChatFolder(Number(id));
+            folderChanged('delete');
+            return { success: true };
+        } catch (error: any) { return { success: false, error: error.message }; }
+    });
+    ipcMain.handle('db:reorderChatFolders', async (_event, { ids }: { ids: number[] }) => {
+        try {
+            DatabaseService.getInstance().reorderChatFolders((ids || []).map(Number).filter(n => n > 0));
+            folderChanged('reorder');
+            return { success: true };
+        } catch (error: any) { return { success: false, error: error.message }; }
+    });
+    ipcMain.handle('db:updateChatFolderThreads', async (_event, { folderId, zaloId, add, remove }: { folderId: number; zaloId: string; add?: string[]; remove?: string[] }) => {
+        try {
+            if (!zaloId || !(Number(folderId) > 0)) return { success: false, error: tr('Thiếu thư mục hoặc tài khoản') };
+            const clean = (list?: string[]) => (Array.isArray(list) ? list : []).map(String).filter(Boolean);
+            DatabaseService.getInstance().updateChatFolderThreads(Number(folderId), String(zaloId), clean(add), clean(remove));
+            folderChanged('threads');
+            return { success: true };
+        } catch (error: any) { return { success: false, error: error.message }; }
+    });
 
     ipcMain.handle('db:getLocalLabels', async (_event, { zaloId }) => {
         try {

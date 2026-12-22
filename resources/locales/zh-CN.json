@@ -14391,5 +14391,20 @@
   "🥰 Cảm ơn bạn rất nhiều vì tình cảm! \n\nChúng tôi luôn nỗ lực mang đến trải nghiệm tốt nhất. Bạn cần tụi mình hỗ trợ gì thêm không ạ? ❤️": "🥰 非常感谢您的鼓励！\n\n我们始终努力为您提供最好的体验。还有什么可以帮您的吗？❤️",
   "🧢 **Phụ kiện hot:**\n• Túi tote: 299k\n• Mũ lưỡi trai: 99k\n• Ví da: 199k\n\nBạn quan tâm món nào ạ?": "🧢 **热门配饰：**\n• 托特包：299k\n• 棒球帽：99k\n• 真皮钱包：199k\n\n您对哪一款感兴趣？",
   "🧱 Bước 1: Chọn ngành nghề": "🧱 第 1 步：选择行业",
-  "🧾 Hóa đơn": "🧾 账单"
+  "🧾 Hóa đơn": "🧾 账单",
+  "Bỏ khỏi thư mục": "从文件夹移除",
+  "Chuột phải để sửa thư mục": "右键编辑文件夹",
+  "Chưa có hội thoại nào. Bấm \"Thêm hội thoại\" hoặc chuột phải một hội thoại → Thư mục.": "暂无会话。点击“添加会话”，或右键会话 → 文件夹。",
+  "Chỉ xoá thư mục, các hội thoại bên trong vẫn giữ nguyên. Mọi máy dùng chung sẽ mất thư mục này.": "仅删除文件夹，其中的会话保持不变。所有共享的设备都将失去此文件夹。",
+  "Không lưu được hội thoại của thư mục": "无法保存文件夹的会话",
+  "Không lưu được thư mục": "无法保存文件夹",
+  "Không xoá được thư mục": "无法删除文件夹",
+  "Sửa thư mục": "编辑文件夹",
+  "Thiếu thư mục hoặc tài khoản": "缺少文件夹或账号",
+  "Thêm hội thoại": "添加会话",
+  "Thư mục mới": "新建文件夹",
+  "Thư mục mới…": "新建文件夹…",
+  "Tên thư mục không hợp lệ": "文件夹名称无效",
+  "Tên thư mục, vd: Nhóm VIP": "文件夹名称，例如：VIP 群",
+  "Xoá thư mục \"{{name}}\"?": "删除文件夹“{{name}}”？"
 }

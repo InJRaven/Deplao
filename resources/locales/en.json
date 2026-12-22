@@ -17206,5 +17206,20 @@
   "🧸 Kho sticker Zalo như trên Zalo: 50 bộ có sẵn, nút + thêm 182 bộ miễn phí, gợi ý sticker hiện ngay từ 1 ký tự.": "🧸 The Zalo sticker library works like Zalo: 50 packs built in, a + button for 182 more free packs, sticker suggestions from the first character.",
   "🧾 Hóa đơn": "🧾 Invoice",
   "🧾 Tin Telegram định dạng mới hiện đầy đủ — tiêu đề, danh sách, trích dẫn, bảng, ảnh và video thật trong tin, danh sách việc cần làm; tin cũ đã lưu thành \"chưa hỗ trợ\" tự sửa ở nền sau khi mở app.": "🧾 New Telegram message formatting now shows in full - headings, lists, quotes, tables, real photos and videos inside messages, and to-do lists; older messages saved as \"not supported\" are fixed automatically in the background after the app opens.",
-  "🪝 Avatar Retry: tự động nạp lại avatar khi lỗi 403/hết hạn — áp dụng cho cả danh sách chat, sidebar, header": "🪝 Avatar retry: automatically reloads avatars on 403 errors or expired links - applies to the chat list, sidebar and header"
+  "🪝 Avatar Retry: tự động nạp lại avatar khi lỗi 403/hết hạn — áp dụng cho cả danh sách chat, sidebar, header": "🪝 Avatar retry: automatically reloads avatars on 403 errors or expired links - applies to the chat list, sidebar and header",
+  "Bỏ khỏi thư mục": "Remove from folder",
+  "Chuột phải để sửa thư mục": "Right-click to edit the folder",
+  "Chưa có hội thoại nào. Bấm \"Thêm hội thoại\" hoặc chuột phải một hội thoại → Thư mục.": "No conversations yet. Click \"Add conversations\" or right-click a conversation → Folders.",
+  "Chỉ xoá thư mục, các hội thoại bên trong vẫn giữ nguyên. Mọi máy dùng chung sẽ mất thư mục này.": "Only the folder is deleted; its conversations stay. Every machine sharing it will lose this folder.",
+  "Không lưu được hội thoại của thư mục": "Could not save the folder's conversations",
+  "Không lưu được thư mục": "Could not save the folder",
+  "Không xoá được thư mục": "Could not delete the folder",
+  "Sửa thư mục": "Edit folder",
+  "Thiếu thư mục hoặc tài khoản": "Missing folder or account",
+  "Thêm hội thoại": "Add conversations",
+  "Thư mục mới": "New folder",
+  "Thư mục mới…": "New folder…",
+  "Tên thư mục không hợp lệ": "Invalid folder name",
+  "Tên thư mục, vd: Nhóm VIP": "Folder name, e.g. VIP groups",
+  "Xoá thư mục \"{{name}}\"?": "Delete folder \"{{name}}\"?"
 }

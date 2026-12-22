@@ -57,9 +57,13 @@ import { reloadNewestPage } from '@/lib/chat/realtime/messagesSyncedReload';
 import { hiddenViewRows } from '@/lib/chat/zalo/hiddenView';
 import { registerConversationOpener } from '@/lib/chat/conversations/openConversation';
 import {
-  activeMenuFilters, isConversationListFiltered, matchesThreadKind, othersFolderCount, toggleMenuFilter,
+  activeMenuFilters, isConversationListFiltered, matchesThreadKind, othersFolderCount, toggleMenuFilter, zaloLabelThreadIds,
   type ConversationThreadKind,
 } from '@/lib/chat/conversations/conversationListFilters';
+import { folderMemberKey, type ChatFolder } from '@/lib/chat/conversations/chatFolders';
+import { useChatFolders } from '@/hooks/chat/useChatFolders';
+import ChatFolderTabs from './ChatFolderTabs';
+import ChatFolderEditorModal from './ChatFolderEditorModal';
 import { lookupZaloUserByPhone } from '@/lib/chat/zalo/zaloPhoneLookup';
 import { isManuallyMarkedReplied, isUnrepliedConversation } from '../../../../shared/chat/replyState';
 import { isTelegramProfileOnlyRow } from '../../../../shared/telegram/telegramConversationRows';
@@ -263,6 +267,26 @@ export default function ConversationList() {
   const [channelFilter, setChannelFilter] = useState<Channel | 'all'>('all');
   /** Only 1:1 conversations / only groups (⋮ menu), used together with every other filter. */
   const [threadKind, setThreadKind] = useState<ConversationThreadKind>('all');
+  // Chat folders (Telegram-like tabs, shared through Boss): the open folder, used together with the other filters
+  const { folders: chatFolders, threads: chatFolderThreads, index: chatFolderIndex, reload: reloadChatFolders } =
+    useChatFolders(allAccountsList.map(a => a.zalo_id).join(','));
+  const [activeFolderId, setActiveFolderId] = useState<number | null>(null);
+  /** Folder editor: undefined = closed, null = new folder. */
+  const [folderEditor, setFolderEditor] = useState<ChatFolder | null | undefined>(undefined);
+  const [ctxFoldersOpen, setCtxFoldersOpen] = useState(false);
+  /** New folder from a conversation's menu: starts with that conversation. */
+  const [folderEditorSeed, setFolderEditorSeed] = useState<{ zaloId: string; threadId: string } | null>(null);
+  const toggleFolderMembership = async (folderId: number, zaloId: string, threadId: string, add: boolean) => {
+    const res: any = await DataAccessor.updateChatFolderThreads({ folderId, zaloId, add: add ? [threadId] : [], remove: add ? [] : [threadId] });
+    if (!res?.success) { useAppStore.getState().showNotification(res?.error || tr('Không lưu được thư mục'), 'error'); return; }
+    void reloadChatFolders();
+  };
+  useEffect(() => {
+    if (activeFolderId != null && !chatFolders.some(f => f.id === activeFolderId)) setActiveFolderId(null);
+  }, [chatFolders, activeFolderId]);
+  const activeFolderMembers = useMemo(
+    () => (activeFolderId != null ? (chatFolderIndex.get(activeFolderId) || new Set<string>()) : null),
+    [activeFolderId, chatFolderIndex]);
   const [filterLabelIds, setFilterLabelIds] = useState<number[]>([]);
   const [filterLabelSource, setFilterLabelSource] = useState<LabelSource>('local');
   const [filterLabelMode, setFilterLabelMode] = useState<'all' | 'any'>('all'); // 'all' = AND, 'any' = OR
@@ -289,6 +313,7 @@ export default function ConversationList() {
   const autoReadProgress = useAutoReadStore(s => (s.job.status === 'running' ? `${s.job.done}/${s.job.total}` : ''));
   const [failedAvatars, setFailedAvatars] = useState<Set<string>>(() => new Set());
   const [ctxMenu, setCtxMenu] = useState<{ contactId: string; zaloId: string; x: number; y: number } | null>(null);
+  useEffect(() => { setCtxFoldersOpen(false); }, [ctxMenu]);
   const [labelPickerId, setLabelPickerId] = useState<string | null>(null);
   const [muteSubmenuId, setMuteSubmenuId] = useState<string | null>(null);
   const [labelsVersion, setLabelsVersion] = useState(0);
@@ -415,7 +440,7 @@ export default function ConversationList() {
   const othersSnapshotKey = mergedInboxMode ? allOthers : allOthers[activeAccountId || ''];
   useEffect(() => {
     const hasFilter = channelFilter !== 'all' || !!search || filter === 'unread' || filter === 'others'
-      || filter === 'unreplied' || !!dateRange || threadKind !== 'all';
+      || filter === 'unreplied' || filter === 'label' || !!dateRange || threadKind !== 'all' || activeFolderId != null;
     if (!hasFilter) { setDbFilteredContacts(null); return; }
 
     let cancelled = false;
@@ -430,6 +455,40 @@ export default function ConversationList() {
       fromTs: dateRange?.fromTs,
       toTs: dateRange?.toTs,
       contactType: threadKind !== 'all' ? threadKind : undefined,
+      folderId: activeFolderId ?? undefined,
+    };
+
+    // Label tab: filtered in the DB too (before, only in memory on the loaded pages → labelled conversations on a later page were missing).
+    // Local labels: local_label_threads in the query. Zalo labels: the label's conversation ids, 200 per query.
+    const useLocalLabels = effectiveFilterLabelSource === 'local';
+    const zaloLabelTexts = (() => {
+      if (filter !== 'label' || useLocalLabels || filterLabelIds.length === 0) return null;
+      // Same id → label lookup as the label menu: merged inbox = first label of each name over the accounts
+      const pool: LabelData[] = [];
+      for (const zaloId of (mergedInboxMode ? mergedInboxAccounts : [activeAccountId || ''])) {
+        for (const l of (allLabels[zaloId] || [])) if (!pool.some(p => p.text === l.text)) pool.push(l);
+      }
+      return filterLabelIds.map(id => pool.find(l => l.id === id)?.text).filter((t): t is string => t != null);
+    })();
+    const fetchFiltered = async (zaloId: string): Promise<any[] | null> => {
+      if (filter !== 'label') {
+        const r = await DataAccessor.getContactsFiltered({ zaloId, ...filterOpts });
+        return r?.success ? (r.contacts || []) : null;
+      }
+      if (useLocalLabels) {
+        const r = await DataAccessor.getContactsFiltered({
+          zaloId, ...filterOpts,
+          ...(filterLabelIds.length > 0 ? { localLabelIds: filterLabelIds, labelMode: filterLabelMode } : { anyLocalLabel: true }),
+        });
+        return r?.success ? (r.contacts || []) : null;
+      }
+      const ids = zaloLabelThreadIds(allLabels[zaloId] || [], zaloLabelTexts, filterLabelMode);
+      if (ids.length === 0) return [];
+      const chunks: string[][] = [];
+      for (let i = 0; i < ids.length; i += 200) chunks.push(ids.slice(i, i + 200));
+      const parts = await Promise.all(chunks.map(contactIds => DataAccessor.getContactsFiltered({ zaloId, ...filterOpts, contactIds })));
+      if (parts.some(r => !r?.success)) return null;
+      return parts.flatMap(r => r.contacts || []);
     };
 
     // DataAccessor: Boss / standalone reads this machine's DB (IPC), employees read Boss's DB (REST). Previously it called IPC directly, so
@@ -437,11 +496,7 @@ export default function ConversationList() {
     if (mergedInboxMode && mergedInboxAccounts.length > 0) {
       // Merged mode: query the DB for each account, then merge
       Promise.all(
-        mergedInboxAccounts.map(zaloId =>
-          DataAccessor.getContactsFiltered({ zaloId, ...filterOpts })
-            .then((r) => (r?.success ? (r.contacts || []) : null))
-            .catch(() => null)
-        )
+        mergedInboxAccounts.map(zaloId => fetchFiltered(zaloId).catch(() => null))
       ).then((results) => {
         if (cancelled) return;
         // Every account read failed (employee lost the Boss connection): keep the list on screen, do not replace it with an empty list
@@ -457,16 +512,18 @@ export default function ConversationList() {
       });
     } else if (activeAccountId) {
       // Single mode: query the DB for the current account (read error → keep the list on screen)
-      DataAccessor.getContactsFiltered({ zaloId: activeAccountId, ...filterOpts })
-        .then((res) => {
-          if (!cancelled && res?.success && Array.isArray(res.contacts)) {
-            setDbFilteredContacts(res.contacts);
-          }
+      fetchFiltered(activeAccountId)
+        .then((items) => {
+          if (!cancelled && items) setDbFilteredContacts(items);
         }).catch(() => {});
     }
 
     return () => { cancelled = true; };
-  }, [activeAccountId, mergedInboxMode, mergedInboxAccounts.join(','), channelFilter, search, filter, othersSnapshotKey, dateRange?.fromTs, dateRange?.toTs, threadKind]);
+  }, [activeAccountId, mergedInboxMode, mergedInboxAccounts.join(','), channelFilter, search, filter, othersSnapshotKey, dateRange?.fromTs, dateRange?.toTs, threadKind,
+    // Label tab: re-query when the selection / labels change (assigning a label reloads the thread map)
+    filter === 'label' ? `${effectiveFilterLabelSource}|${filterLabelMode}|${filterLabelIds.join(',')}` : '',
+    filter === 'label' ? (effectiveFilterLabelSource === 'local' ? localLabelThreadMapByAccount : allLabels) : null,
+    activeFolderId, activeFolderId != null ? chatFolderThreads : null]);
 
   // A filtered DB query is a snapshot. Selection immediately clears unread in
   // the Zustand store, so overlay the live item before rendering; otherwise a
@@ -527,9 +584,25 @@ export default function ConversationList() {
   // the same place; a new list opens from the top. Previously the scroll element kept the scrollTop of the previous list while the row count
   // went back to 60 → the browser clamped it down to the END of the new list ("jumped to the bottom"); the merged inbox even did this every time it opened
   // conversations of another account (switching the open account changes the row count to 60).
+  // Conversations with unread messages per folder (loaded conversations of the shown accounts)
+  const folderUnreadCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    if (chatFolders.length === 0) return counts;
+    const ids = mergedInboxMode ? mergedInboxAccounts : (activeAccountId ? [activeAccountId] : []);
+    for (const zaloId of ids) {
+      for (const c of (contacts[zaloId] || [])) {
+        if (!(c.unread_count > 0)) continue;
+        const key = folderMemberKey(zaloId, c.contact_id);
+        for (const [folderId, members] of chatFolderIndex) if (members.has(key)) counts.set(folderId, (counts.get(folderId) || 0) + 1);
+      }
+    }
+    return counts;
+  }, [chatFolders.length, chatFolderIndex, contacts, mergedInboxMode, mergedInboxAccounts, activeAccountId]);
+
   const listBaseKey = [
     mergedInboxMode ? `merged:${mergedInboxFilterAccount || ''}` : `acc:${activeAccountId || ''}`,
     filter, filterLabelIds.join(','), channelFilter, dateRange ? `${dateRange.fromTs}-${dateRange.toTs}` : '', threadKind,
+    activeFolderId ?? '',
   ].join('|');
   const listViewKey = search ? `${listBaseKey}|q:${search}` : listBaseKey;
   const listViewStateRef = useRef(new Map<string, { top: number; count: number }>());
@@ -1171,7 +1244,7 @@ export default function ConversationList() {
   // "Tất cả" (All) = the full list: lit only when no filter is applied; click to clear all filters (tab, label, ⋮ menu: Other / Unreplied /
   // date range / channel) and exit viewing hidden conversations. Previously it only changed the tab: date range / channel filters were kept.
   const listFilterState = { filter, dateRange, channel: channelFilter, hiddenView: !!hiddenViewContacts, threadKind };
-  const listFiltered = isConversationListFiltered(listFilterState);
+  const listFiltered = isConversationListFiltered(listFilterState) || activeFolderId != null;
   const menuFilters = activeMenuFilters(listFilterState);
   const showAllConversations = useCallback(() => {
     setFilter('all');
@@ -1180,6 +1253,7 @@ export default function ConversationList() {
     setCustomRangeOpen(false);
     setChannelFilter('all');
     setThreadKind('all');
+    setActiveFolderId(null);
     setFilterDropdownOpen(false);
     setMoreMenuOpen(false);
     relockHiddenView();
@@ -1202,8 +1276,10 @@ export default function ConversationList() {
     // Prefer the DB-filtered result (fast, already filtered by channel / search / unread / others at the DB level). When there is no DB filter → the list
     // is in memory right away (the snapshot from the old filter still arrives until the effect runs → the list flashes empty)
     const hasDbFilter = channelFilter !== 'all' || !!search || filter === 'unread' || filter === 'others'
-      || filter === 'unreplied' || !!dateRange || threadKind !== 'all';
-    const rawSource = (hasDbFilter ? dbFilteredContactsWithLiveState : null) ?? accountContactsWithPinned;
+      || filter === 'unreplied' || filter === 'label' || !!dateRange || threadKind !== 'all' || activeFolderId != null;
+    const rawSource = ((hasDbFilter ? dbFilteredContactsWithLiveState : null) ?? accountContactsWithPinned)
+      // Folder: re-applied on live data (removed from the folder → gone at once; DB snapshot not back yet → loaded rows only)
+      .filter(c => !activeFolderMembers || activeFolderMembers.has(folderMemberKey(c.owner_zalo_id || activeAccountId || '', c.contact_id)));
     // Safety: always remove conversations in "Khác" when not on the "Khác" tab
     const source = (filter === 'others'
       ? rawSource.filter(c => othersConversations.has(c.contact_id))
@@ -1284,7 +1360,7 @@ export default function ConversationList() {
       if (ka.hasDraft && kb.hasDraft) return kb.draftTs - ka.draftTs;
       return kb.time - ka.time;
     });
-  }, [dbFilteredContactsWithLiveState, accountContactsWithPinned, filter, othersConversations, hiddenLocked, filterLabelIds, effectiveFilterLabelSource, filterLabelMode, labels, localLabelThreadMapByAccount, activeAccountId, localPinnedThreads, pinnedThreads, activeThreadId, drafts, draftTimestamps, activeAccountObj, dateRange, channelFilter, search, threadKind]);
+  }, [dbFilteredContactsWithLiveState, accountContactsWithPinned, filter, othersConversations, hiddenLocked, filterLabelIds, effectiveFilterLabelSource, filterLabelMode, labels, localLabelThreadMapByAccount, activeAccountId, localPinnedThreads, pinnedThreads, activeThreadId, drafts, draftTimestamps, activeAccountObj, dateRange, channelFilter, search, threadKind, activeFolderMembers, activeFolderId]);
 
   // The first Zalo label (in the account's label order) of each conversation: computed once when labels change, instead of every row
   // scanning all labels × the conversation list of the label on every render
@@ -1360,8 +1436,9 @@ export default function ConversationList() {
     if (!mergedContacts) return null;
     // Prefer the DB-filtered result when there is a filter
     const hasFilter = channelFilter !== 'all' || !!search || filter === 'unread' || filter === 'others'
-      || filter === 'unreplied' || !!dateRange || threadKind !== 'all';
-    const rawSource = (hasFilter && dbFilteredContactsWithLiveState) ? dbFilteredContactsWithLiveState : mergedContacts;
+      || filter === 'unreplied' || filter === 'label' || !!dateRange || threadKind !== 'all' || activeFolderId != null;
+    const rawSource = ((hasFilter && dbFilteredContactsWithLiveState) ? dbFilteredContactsWithLiveState : mergedContacts)
+      .filter(c => !activeFolderMembers || activeFolderMembers.has(folderMemberKey(c.owner_zalo_id || '', c.contact_id)));
 
     // Account filter (from the sidebar). No filter: each account's My Documents are grouped into 1 shared row at the top of the list
     const accountFiltered = mergedInboxFilterAccount
@@ -1425,7 +1502,7 @@ export default function ConversationList() {
     }
 
     return unreadFiltered;
-  }, [mergedContacts, dbFilteredContactsWithLiveState, mergedInboxFilterAccount, channelFilter, search, filter, filterLabelIds, allOthers, hiddenLocked, allLabels, mergedLabels, effectiveFilterLabelSource, filterLabelMode, localLabelThreadMapByAccount, dateRange, accountOf, threadKind]);
+  }, [mergedContacts, dbFilteredContactsWithLiveState, mergedInboxFilterAccount, channelFilter, search, filter, filterLabelIds, allOthers, hiddenLocked, allLabels, mergedLabels, effectiveFilterLabelSource, filterLabelMode, localLabelThreadMapByAccount, dateRange, accountOf, threadKind, activeFolderMembers, activeFolderId]);
 
   const mergedUnreadCount = mergedContacts
     ? mergedContacts.reduce((s, c) => {
@@ -2568,6 +2645,34 @@ export default function ConversationList() {
         {!ctxIsMyDocs && !isWhatsApp(contact.channel) && !isInstagram(contact.channel) && (
           <CtxItem icon={isLocalPinned ? <BookmarkIcon className="w-4 h-4" /> : <PaperclipIcon className="w-4 h-4" />} label={isLocalPinned ? tr('Bỏ ghim trong app') : tr('Ghim trong app')} onClick={() => handleToggleLocalPin(contact.contact_id)} />
         )}
+        {/* Chat folders: tick = the conversation is in that folder (shared with every machine) */}
+        {!ctxIsMyDocs && (
+          <>
+            <CtxItem icon={<FolderIcon className="w-4 h-4" />} label={tr('Thư mục')} hasArrow onClick={() => setCtxFoldersOpen(o => !o)} />
+            {ctxFoldersOpen && (
+              <div className="pl-6 pb-1 max-h-60 overflow-y-auto">
+                {chatFolders.map(folder => {
+                  const inFolder = !!chatFolderIndex.get(folder.id)?.has(folderMemberKey(ctxZaloId, contact.contact_id));
+                  return (
+                    <button key={folder.id} type="button"
+                      onClick={() => void toggleFolderMembership(folder.id, ctxZaloId, contact.contact_id, !inFolder)}
+                      className="w-full flex items-center gap-2 px-3 py-1.5 text-sm text-foreground/80 hover:bg-muted hover:text-foreground text-left">
+                      <span className="w-4 text-center">{folder.emoji}</span>
+                      <span className="flex-1 truncate">{folder.name}</span>
+                      {inFolder && <CheckIcon className="w-4 h-4 text-blue-400" />}
+                    </button>
+                  );
+                })}
+                <button type="button"
+                  onClick={() => { setFolderEditorSeed({ zaloId: ctxZaloId, threadId: contact.contact_id }); setFolderEditor(null); setCtxMenu(null); }}
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground text-left">
+                  <span className="w-4 text-center">+</span>
+                  <span>{tr('Thư mục mới…')}</span>
+                </button>
+              </div>
+            )}
+          </>
+        )}
         {!ctxIsMyDocs && isZalo(contact.channel) && (ctxHidden ? (
           <CtxItem icon={<EyeIcon className="w-4 h-4" />} label={tr('Bỏ ẩn hội thoại')} onClick={() => void handleSetHidden(contact.contact_id, ctxZaloId, contact.contact_type === 'group', false)} />
         ) : (
@@ -3053,6 +3158,15 @@ export default function ConversationList() {
                 {starredCount > 0 && <span className="ml-auto bg-accent text-foreground text-xs rounded-full px-1.5 min-w-[1.125rem] text-center">{starredCount}</span>}
               </button>
 
+              {/* Chat folders (Telegram-like tabs): create one; existing folders are edited with a right click on their tab */}
+              <button
+                onClick={() => { setFolderEditor(null); setMoreMenuOpen(false); }}
+                className="w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted text-left text-foreground/80"
+              >
+                <span><FolderIcon className="w-4 h-4" /></span>
+                <span>{tr('Thư mục mới…')}</span>
+              </button>
+
               {/* Auto */}
               <div className="border-t border-border mt-1 pt-1">
                 <div className="px-3 py-1 text-10 text-muted-foreground uppercase tracking-wider">{tr('Tự động')}</div>
@@ -3112,6 +3226,25 @@ export default function ConversationList() {
           )}
         </div>
       </div>
+
+      <ChatFolderTabs
+        folders={chatFolders}
+        activeId={activeFolderId}
+        unreadByFolder={folderUnreadCounts}
+        onSelect={setActiveFolderId}
+        onEdit={folder => setFolderEditor(folder)}
+        onCreate={() => setFolderEditor(null)}
+      />
+      {folderEditor !== undefined && (
+        <ChatFolderEditorModal
+          folder={folderEditor}
+          threads={chatFolderThreads}
+          defaultAccountId={folderEditorSeed?.zaloId || (mergedInboxMode ? mergedInboxFilterAccount : activeAccountId) || activeAccountId || ''}
+          seed={folderEditorSeed}
+          onClose={() => { setFolderEditor(undefined); setFolderEditorSeed(null); }}
+          onSaved={id => { setFolderEditor(undefined); setFolderEditorSeed(null); void reloadChatFolders(); if (id) setActiveFolderId(id); }}
+        />
+      )}
 
       {/* Viewing hidden conversations (exact PIN typed): only hidden conversations, click ✕ to hide them again */}
       {hiddenViewContacts && (

@@ -1379,6 +1379,28 @@ class DatabaseService {
             CREATE INDEX IF NOT EXISTS idx_llt_thread ON local_label_threads(owner_zalo_id, thread_id);
         `);
 
+        // ─── Chat folders (Telegram-like tabs above the conversation list; shared by Boss and employees) ────────
+        this.exec(`
+            CREATE TABLE IF NOT EXISTS chat_folders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                emoji TEXT NOT NULL DEFAULT '',
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS chat_folder_threads (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                folder_id INTEGER NOT NULL,
+                owner_zalo_id TEXT NOT NULL,
+                thread_id TEXT NOT NULL,
+                created_at INTEGER NOT NULL DEFAULT 0,
+                UNIQUE(folder_id, owner_zalo_id, thread_id),
+                FOREIGN KEY(folder_id) REFERENCES chat_folders(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_cft_owner ON chat_folder_threads(owner_zalo_id, thread_id);
+        `);
+
         // ─── Workflow Engine Tables ────────────────────────────────────────────
         this.exec(`
             CREATE TABLE IF NOT EXISTS workflows (
@@ -5379,6 +5401,13 @@ class DatabaseService {
         /** Last message within a time range (ms, already computed from the renderer's local date and time). */
         fromTs?: number;
         toTs?: number;
+        /** Local label filter (local_label_threads): conversations with these labels, 'any' (default) or 'all' of them. */
+        localLabelIds?: number[];
+        labelMode?: 'all' | 'any';
+        /** Conversations with at least one local label (label tab with no label selected). */
+        anyLocalLabel?: boolean;
+        /** Only the conversations of this chat folder (chat_folder_threads). */
+        folderId?: number;
         limit?: number;
         offset?: number;
     }): Contact[] {
@@ -5438,6 +5467,26 @@ class DatabaseService {
         }
         if (opts?.unrepliedOnly) {
             conditions.push("(contact_type IS NULL OR contact_type != 'group')");
+        }
+        const labelIds = Array.isArray(opts?.localLabelIds)
+            ? [...new Set(opts!.localLabelIds.map(Number).filter(n => Number.isInteger(n) && n > 0))].slice(0, 200)
+            : [];
+        if (labelIds.length > 0) {
+            const marks = labelIds.map(() => '?').join(', ');
+            const needed = opts?.labelMode === 'all' ? labelIds.length : 1;
+            conditions.push(`(SELECT COUNT(DISTINCT llt.label_id) FROM local_label_threads llt
+                WHERE llt.owner_zalo_id = contacts.owner_zalo_id AND llt.thread_id = contacts.contact_id
+                  AND llt.label_id IN (${marks})) >= ?`);
+            params.push(...labelIds, needed);
+        } else if (opts?.anyLocalLabel) {
+            conditions.push(`EXISTS (SELECT 1 FROM local_label_threads llt
+                WHERE llt.owner_zalo_id = contacts.owner_zalo_id AND llt.thread_id = contacts.contact_id)`);
+        }
+        const folderId = Number(opts?.folderId);
+        if (Number.isInteger(folderId) && folderId > 0) {
+            conditions.push(`EXISTS (SELECT 1 FROM chat_folder_threads cft
+                WHERE cft.folder_id = ? AND cft.owner_zalo_id = contacts.owner_zalo_id AND cft.thread_id = contacts.contact_id)`);
+            params.push(folderId);
         }
 
         const where = conditions.join(' AND ');
@@ -8362,6 +8411,69 @@ class DatabaseService {
             Logger.error(`[DB] bulkAssignLocalLabelToThread: ${err.message}`);
         }
         return count;
+    }
+
+    // ─── Chat folders ────────────────────────────────────────────────────────
+
+    public getChatFolders(): { id: number; name: string; emoji: string; sort_order: number }[] {
+        if (!this.initialized) return [];
+        return this.query<any>(`SELECT id, name, emoji, sort_order FROM chat_folders ORDER BY sort_order, id`);
+    }
+
+    /** Folder members; `ownerIds` = only these accounts (employee: the assigned accounts). */
+    public getChatFolderThreads(ownerIds?: string[]): { folder_id: number; owner_zalo_id: string; thread_id: string }[] {
+        if (!this.initialized) return [];
+        if (ownerIds && ownerIds.length === 0) return [];
+        const where = ownerIds ? ` WHERE owner_zalo_id IN (${ownerIds.map(() => '?').join(', ')})` : '';
+        return this.query<any>(`SELECT folder_id, owner_zalo_id, thread_id FROM chat_folder_threads${where}`, ownerIds || []);
+    }
+
+    /** Create (no id) or rename a folder → its id (-1 = error). A new folder goes last. */
+    public saveChatFolder(folder: { id?: number; name: string; emoji?: string }): number {
+        if (!this.initialized) return -1;
+        const name = String(folder.name || '').trim().slice(0, 60);
+        if (!name) return -1;
+        const emoji = String(folder.emoji || '').slice(0, 16);
+        const now = Date.now();
+        if (folder.id) {
+            this.run(`UPDATE chat_folders SET name=?, emoji=?, updated_at=? WHERE id=?`, [name, emoji, now, folder.id]);
+            return folder.id;
+        }
+        const last = this.queryOne<any>(`SELECT COALESCE(MAX(sort_order), -1) AS m FROM chat_folders`)?.m ?? -1;
+        this.run(`INSERT INTO chat_folders (name, emoji, sort_order, created_at, updated_at) VALUES (?,?,?,?,?)`, [name, emoji, last + 1, now, now]);
+        return this.queryOne<any>(`SELECT last_insert_rowid() AS id`)?.id ?? -1;
+    }
+
+    public deleteChatFolder(id: number): void {
+        if (!this.initialized) return;
+        this.runNoSave(`DELETE FROM chat_folder_threads WHERE folder_id=?`, [id]);
+        this.runNoSave(`DELETE FROM chat_folders WHERE id=?`, [id]);
+        this.save();
+    }
+
+    /** Folder ids in their new order. */
+    public reorderChatFolders(ids: number[]): void {
+        if (!this.initialized) return;
+        ids.forEach((id, index) => this.runNoSave(`UPDATE chat_folders SET sort_order=? WHERE id=?`, [index, id]));
+        this.save();
+    }
+
+    /** Add / remove conversations of one account in a folder (one transaction). */
+    public updateChatFolderThreads(folderId: number, ownerZaloId: string, add: string[], remove: string[]): void {
+        if (!this.initialized || !currentDb()) return;
+        const now = Date.now();
+        try {
+            conn().exec('BEGIN');
+            const ins = conn().prepare(`INSERT OR IGNORE INTO chat_folder_threads (folder_id, owner_zalo_id, thread_id, created_at) VALUES (?,?,?,?)`);
+            const del = conn().prepare(`DELETE FROM chat_folder_threads WHERE folder_id=? AND owner_zalo_id=? AND thread_id=?`);
+            for (const t of add) ins.run(folderId, ownerZaloId, t, now);
+            for (const t of remove) del.run(folderId, ownerZaloId, t);
+            conn().exec('COMMIT');
+        } catch (err: any) {
+            try { conn().exec('ROLLBACK'); } catch {}
+            Logger.error(`[DB] updateChatFolderThreads: ${err.message}`);
+            throw err;
+        }
     }
 
     /** Remove a label from a thread */
