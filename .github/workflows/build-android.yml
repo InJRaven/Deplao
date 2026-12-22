@@ -1,0 +1,60 @@
+name: Build Android
+
+# Android app for employees (mobile/, Expo + React Native).
+# - Run by hand from the Actions tab, or by pushing a tag android-v* (e.g. android-v1.0.0)
+# - Produces an installable APK (JS bundled inside) as a workflow artifact
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'android-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate the native Android project
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Build the APK
+        working-directory: mobile/android
+        env:
+          GRADLE_OPTS: -Xmx4g
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Name the APK by version
+        run: |
+          VERSION=$(node -p "require('./app.json').expo.version")
+          mkdir -p ../out
+          cp android/app/build/outputs/apk/release/app-release.apk "../out/Deplao-Android-${VERSION}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deplao-android-apk
+          path: out/*.apk
+          retention-days: 30

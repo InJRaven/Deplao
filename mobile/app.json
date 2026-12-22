@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "Deplao",
+    "slug": "deplao-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.deplao.mobile",
+      "versionCode": 1,
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-image",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Deplao cần quyền ảnh để gửi ảnh vào hội thoại.",
+          "cameraPermission": "Deplao cần quyền camera để chụp và gửi ảnh."
+        }
+      ],
+      "expo-document-picker"
+    ],
+    "scheme": "deplao",
+    "platforms": [
+      "android"
+    ]
+  }
+}
