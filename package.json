@@ -4,7 +4,7 @@
   "description": "Phần mềm desktop quản lý Zalo, Facebook & Telegram cá nhân Đa tài khoản tích hợp CRM, ERP, POS, Workflow và AI Assistant giúp đội nhóm bán hàng, chăm sóc khách hàng và marketing trên Zalo vận hành tập trung trong một ứng dụng duy nhất.",
   "main": "dist-electron/electron/bootstrap.js",
   "scripts": {
-    "postinstall": "node scripts/patch-electron-icon.js",
+    "postinstall": "node scripts/patch-electron-icon.js && node scripts/patch-zca-js.js",
     "patch-icon": "node scripts/patch-electron-icon.js",
     "build:bridge-e2ee": "node scripts/build-bridge-e2ee.js",
     "predev": "node scripts/build-bridge-e2ee.js --fast || echo 'WARN: E2EE bridge build failed, app will work without E2EE'",

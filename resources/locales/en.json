@@ -17247,5 +17247,8 @@
   "Xoá nội dung riêng": "Remove this content",
   "[logic.forEachContact] Chưa chọn thư mục": "[logic.forEachContact] No folder selected",
   "Đặt lịch để workflow tự động chạy theo thời gian. Chọn mẫu có sẵn hoặc nhập tùy chỉnh. Chỉ dùng khi kiểu lịch = \"Cron\".": "Schedule the workflow to run automatically. Pick a preset or enter a custom one. Only used when the schedule type is \"Cron\".",
-  "— Chọn thư mục —": "— Select a folder —"
+  "— Chọn thư mục —": "— Select a folder —",
+  "Bấm để sao chép · Ctrl + bấm để mở": "Click to copy · Ctrl + click to open",
+  "Bấm để sao chép: {{v1}}": "Click to copy: {{v1}}",
+  "Đã sao chép: {{v1}}": "Copied: {{v1}}"
 }

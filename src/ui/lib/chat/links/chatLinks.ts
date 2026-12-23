@@ -27,7 +27,7 @@ import { parseWaMeLink } from '../../../../services/whatsapp/contacts/waPhoneInp
 import { waIpc } from '../../whatsapp/waIpc';
 import { parseTelegramLink, type TelegramLink } from '../../../../shared/telegram/telegramLinks';
 import { FORUM_GENERAL_TOPIC_ID, forumTopicHasId, type ForumTopicRow } from '../../../../shared/telegram/forumTopics';
-import { setChatLinkOpener } from '../messages/messageParser';
+import { setChatCopyHandler, setChatLinkOpener } from '../messages/messageParser';
 import { tr } from '../../../../shared/i18n';
 
 export interface ChatLinkContext {
@@ -502,3 +502,10 @@ export function handleTelegramInlineButton(
 
 // Links in the text of a message (linkifyText) go through here once the chat screen has loaded this module
 setChatLinkOpener((url) => { openChatLink(url); });
+// Click on a link / email / account / phone / code in a message: copy it
+setChatCopyHandler((value) => {
+  const shown = value.length > 60 ? `${value.slice(0, 57)}…` : value;
+  navigator.clipboard.writeText(value)
+    .then(() => useAppStore.getState().showNotification(tr('Đã sao chép: {{v1}}', { v1: shown }), 'success'))
+    .catch(() => useAppStore.getState().showNotification(tr('Không sao chép được'), 'error'));
+});

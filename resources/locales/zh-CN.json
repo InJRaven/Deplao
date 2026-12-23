@@ -14432,5 +14432,8 @@
   "Xoá nội dung riêng": "删除专属内容",
   "[logic.forEachContact] Chưa chọn thư mục": "[logic.forEachContact] 未选择文件夹",
   "Đặt lịch để workflow tự động chạy theo thời gian. Chọn mẫu có sẵn hoặc nhập tùy chỉnh. Chỉ dùng khi kiểu lịch = \"Cron\".": "设置工作流按时间自动运行。选择预设或自定义输入。仅在计划类型为“Cron”时使用。",
-  "— Chọn thư mục —": "— 选择文件夹 —"
+  "— Chọn thư mục —": "— 选择文件夹 —",
+  "Bấm để sao chép · Ctrl + bấm để mở": "点击复制 · Ctrl + 点击打开",
+  "Bấm để sao chép: {{v1}}": "点击复制：{{v1}}",
+  "Đã sao chép: {{v1}}": "已复制：{{v1}}"
 }

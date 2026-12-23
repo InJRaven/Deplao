@@ -7,6 +7,7 @@ import { convertZaloEmojis } from './emojiUtils';
 import { zinstantPreviewText } from '../../../../shared/zalo/zaloZinstant';
 import { isLinkableUrl, trimUrlEnd } from '../../../../shared/chat/urlText';
 import { tr, dateTimeFormat } from '../../../../shared/i18n';
+import { findCopyRanges } from './copyableText';
 
 export { trimUrlEnd };
 
@@ -147,8 +148,56 @@ function openMessageLink(url: string): void {
   else { try { window.electronAPI?.shell?.openExternal?.(url); } catch {} }
 }
 
+/**
+ * Click to copy (links, emails, account / password, phone, bank account, codes): the in-app handler (chatLinks registers it: clipboard +
+ * "Đã sao chép" toast). Ctrl / ⌘ + click on a link or an email still opens it.
+ */
+let chatCopyHandler: ((value: string) => void) | null = null;
+export function setChatCopyHandler(handler: ((value: string) => void) | null): void {
+  chatCopyHandler = handler;
+}
+function copyMessageText(value: string): void {
+  if (chatCopyHandler) chatCopyHandler(value);
+  else { try { void navigator.clipboard?.writeText(value); } catch {} }
+}
+/** A click that ends a text selection (drag over the bubble) selects, it does not copy. */
+function isSelectingText(): boolean {
+  try { return !!window.getSelection?.()?.toString(); } catch { return false; }
+}
+function copyOrOpen(value: string, href: string) {
+  return (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.ctrlKey || e.metaKey) { openMessageLink(href); return; }
+    if (!isSelectingText()) copyMessageText(value);
+  };
+}
+
 /** Link in a message (URL, email). chat-link: light sky blue in the dark theme, no underline (index.css); the light theme stays as it is. */
 const LINK_CLASS = 'chat-link text-blue-400 hover:text-blue-300 underline underline-offset-2 cursor-pointer break-all';
+/** Copyable value (account, phone, code…): dotted underline, the text keeps its colour. */
+const COPY_CLASS = 'chat-copy underline decoration-dotted underline-offset-2 cursor-pointer hover:bg-primary/10 rounded-sm';
+const LINK_TITLE = () => tr('Bấm để sao chép · Ctrl + bấm để mở');
+
+/** Plain text between links / mentions: the copyable parts become click-to-copy spans. */
+function pushCopyable(parts: React.ReactNode[], text: string, keyBase: number): void {
+  if (!text) return;
+  let last = 0;
+  for (const r of findCopyRanges(text)) {
+    if (r.start > last) parts.push(text.slice(last, r.start));
+    parts.push(React.createElement('span', {
+      key: `copy-${keyBase}-${r.start}`,
+      className: COPY_CLASS,
+      title: tr('Bấm để sao chép: {{v1}}', { v1: r.value }),
+      onClick: (e: React.MouseEvent) => {
+        e.stopPropagation();
+        if (!isSelectingText()) copyMessageText(r.value);
+      },
+    }, text.slice(r.start, r.end)));
+    last = r.end;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+}
 
 /**
  * Detects URLs and @mentions in the text → returns React nodes.
@@ -180,7 +229,7 @@ export function linkifyText(text: string, options: { detectMentions?: boolean } 
   while ((match = combinedRegex.exec(text)) !== null) {
     // Add the text before the match
     if (match.index > lastIndex) {
-      parts.push(text.slice(lastIndex, match.index));
+      pushCopyable(parts, text.slice(lastIndex, match.index), lastIndex);
     }
     const raw = match[0];
 
@@ -193,12 +242,8 @@ export function linkifyText(text: string, options: { detectMentions?: boolean } 
           key: `mail-${match.index}`,
           href: mailto,
           className: LINK_CLASS,
-          onClick: (e: React.MouseEvent) => {
-            e.preventDefault();
-            e.stopPropagation();
-            openMessageLink(mailto);
-          },
-          title: raw,
+          onClick: copyOrOpen(raw, mailto),
+          title: LINK_TITLE(),
         }, raw)
       );
       lastIndex = match.index + raw.length;
@@ -241,12 +286,8 @@ export function linkifyText(text: string, options: { detectMentions?: boolean } 
           target: '_blank',
           rel: 'noopener noreferrer',
           className: LINK_CLASS,
-          onClick: (e: React.MouseEvent) => {
-            e.preventDefault();
-            e.stopPropagation();
-            openMessageLink(href);
-          },
-          title: href,
+          onClick: copyOrOpen(url, href),
+          title: LINK_TITLE(),
         }, url)
       );
       lastIndex = match.index + url.length;
@@ -258,7 +299,7 @@ export function linkifyText(text: string, options: { detectMentions?: boolean } 
 
   // Add the remaining text
   if (lastIndex < text.length) {
-    parts.push(text.slice(lastIndex));
+    pushCopyable(parts, text.slice(lastIndex), lastIndex);
   }
   return parts.length > 0 ? parts : [text];
 }
