@@ -19,7 +19,7 @@ export default function Login() {
     setError('');
     try {
       await useSessionStore.getState().login(bossUrl, username, password);
-      router.replace('/conversations');
+      router.replace('/chats');
     } catch (e: any) {
       setError(e?.message || 'Đăng nhập thất bại');
     } finally {

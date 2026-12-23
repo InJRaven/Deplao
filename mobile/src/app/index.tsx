@@ -13,5 +13,5 @@ export default function Index() {
       </View>
     );
   }
-  return <Redirect href={status === 'ready' ? '/conversations' : '/login'} />;
+  return <Redirect href={status === 'ready' ? '/chats' : '/login'} />;
 }

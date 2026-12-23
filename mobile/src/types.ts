@@ -39,6 +39,9 @@ export interface Message {
   attachments?: string | null;
   local_paths?: string | null;
   quote_data?: string | null;
+  /** JSON: { total, emoji: { "😆": { total, users } }, lastByUser } */
+  reactions?: string | null;
+  thread_type?: number;
   /** Shown while sending (not from the Boss yet). */
   pending?: boolean;
   failed?: boolean;

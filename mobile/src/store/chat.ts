@@ -9,8 +9,47 @@ import type { ChatFolder, ChatFolderThread, Conversation, Message } from '../typ
 import { isGroup } from '../types';
 import { previewText, rowFromLive } from '../lib/messages';
 
-/** 'all' | 'unread' | `folder:<id>` */
+/**
+ * Conversation list filter, same as the desktop list (ConversationList: tabs + the ⋮ menu): they combine.
+ * base: all / unread / unreplied (Chưa trả lời) / others (Khác, archived); kind: 1:1 or groups; label; folder; last N days.
+ */
+export interface ListFilter {
+  base: 'all' | 'unread' | 'unreplied' | 'others';
+  kind: 'all' | 'user' | 'group';
+  labelId?: number;
+  folderId?: number;
+  days?: number;
+}
+
+export const MAIN_FILTER: ListFilter = { base: 'all', kind: 'all' };
+
+/** Encoded filter (list cache key). */
 export type ListTab = string;
+
+export function encodeFilter(f: ListFilter): ListTab {
+  return [f.base, f.kind, f.labelId || '', f.folderId || '', f.days || ''].join('.');
+}
+
+export function decodeFilter(tab: ListTab): ListFilter {
+  const [base, kind, labelId, folderId, days] = tab.split('.');
+  return {
+    base: (['unread', 'unreplied', 'others'].includes(base) ? base : 'all') as ListFilter['base'],
+    kind: (kind === 'user' || kind === 'group' ? kind : 'all'),
+    labelId: Number(labelId) || undefined,
+    folderId: Number(folderId) || undefined,
+    days: Number(days) || undefined,
+  };
+}
+
+/** Last N days including today, from 00:00 of the first day (desktop conversationDateRange.presetDateRange). */
+function dayRange(days: number): { fromTs: number; toTs: number } {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - (days - 1));
+  const end = new Date();
+  end.setHours(23, 59, 59, 999);
+  return { fromTs: start.getTime(), toTs: end.getTime() };
+}
 
 export interface ListState {
   items: Conversation[];
@@ -32,17 +71,24 @@ interface ChatState {
   messages: Record<string, Message[]>;
   olderDone: Record<string, boolean>;
   openThread: { zaloId: string; threadId: string } | null;
+  openIsGroup: boolean;
 
   clear: () => void;
   applyBoot: (boot: BootData) => void;
   loadFolders: () => Promise<void>;
   loadList: (zaloId: string, tab: ListTab, search: string, more?: boolean) => Promise<void>;
   findConversation: (zaloId: string, threadId: string) => Conversation | undefined;
-  openConversation: (zaloId: string, threadId: string) => Promise<void>;
+  openConversation: (zaloId: string, threadId: string, isGroup?: boolean) => Promise<void>;
   closeConversation: () => void;
   loadOlder: () => Promise<void>;
   refreshOpenThread: () => void;
-  sendText: (text: string) => Promise<void>;
+  sendText: (text: string, quote?: Message | null) => Promise<void>;
+  react: (m: Message, emoji: string, reactionType: string) => Promise<void>;
+  undo: (m: Message) => Promise<void>;
+  markUnread: (zaloId: string, threadId: string) => Promise<void>;
+  markRead: (zaloId: string, threadId: string) => Promise<void>;
+  setFolder: (zaloId: string, folderId: number, threadId: string, add: boolean) => Promise<void>;
+  reloadLatest: () => void;
   sendFile: (uri: string, name: string, kind: 'image' | 'file') => Promise<void>;
   attachLive: () => void;
 }
@@ -70,6 +116,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   messages: {},
   olderDone: {},
   openThread: null,
+  openIsGroup: false,
 
   clear() {
     set({ lists: {}, activeList: null, folders: [], folderThreads: [], folderMembers: new Set(), messages: {}, olderDone: {}, openThread: null });
@@ -93,17 +140,27 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const prev = get().lists[key];
     if (more && (!prev?.hasMore || prev.loading)) return;
     set(s => ({ activeList: { zaloId, tab, search }, lists: { ...s.lists, [key]: { items: prev?.items || [], hasMore: prev?.hasMore ?? true, loading: true } } }));
-    const folderId = tab.startsWith('folder:') ? Number(tab.slice(7)) : undefined;
+    const f = decodeFilter(tab);
+    const { folderId, labelId } = f;
+    const range = f.days ? dayRange(f.days) : undefined;
     try {
       const { items, hasMore } = await api.getConversations({
         zaloId,
         limit: PAGE,
         offset: more ? prev?.items.length || 0 : 0,
         search: search || undefined,
-        unreadOnly: tab === 'unread',
+        unreadOnly: f.base === 'unread',
+        unrepliedOnly: f.base === 'unreplied',
+        // "Khác" (archived / strangers) is its own list; every other list leaves it out, like the desktop
+        othersOnly: f.base === 'others',
+        excludeOthers: f.base !== 'others',
+        fromTs: range?.fromTs,
+        toTs: range?.toTs,
         folderId,
         // Chats in a folder only show in their folder tab, or while searching (same as the desktop 26.12.4)
-        excludeFolderThreads: folderId === undefined && !search,
+        excludeFolderThreads: folderId === undefined && labelId === undefined && !search,
+        labelId,
+        contactType: f.kind === 'all' ? undefined : f.kind,
       });
       set(s => {
         const base = more ? s.lists[key]?.items || [] : [];
@@ -125,8 +182,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     return undefined;
   },
 
-  async openConversation(zaloId, threadId) {
-    set({ openThread: { zaloId, threadId } });
+  async openConversation(zaloId, threadId, isGroupThread) {
+    set({ openThread: { zaloId, threadId }, openIsGroup: !!isGroupThread });
     const key = threadKey(zaloId, threadId);
     const rows = await api.getMessages(zaloId, threadId);
     set(s => ({
@@ -170,7 +227,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     })).catch(() => {});
   },
 
-  async sendText(text) {
+  async sendText(text, quote) {
     const open = get().openThread;
     const body = text.trim();
     if (!open || !body) return;
@@ -181,7 +238,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       await api.proxy('zalo:sendMessage', open.zaloId, {
         message: body,
         threadId: open.threadId,
-        type: conv && isGroup(conv) ? 1 : 0,
+        type: (conv ? isGroup(conv) : get().openIsGroup) ? 1 : 0,
+        ...(quote ? { quote: api.quotePayload(quote) } : {}),
       });
       setTimeout(() => get().refreshOpenThread(), 600);
     } catch (e) {
@@ -201,7 +259,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       await api.proxy(kind === 'image' ? 'zalo:sendImage' : 'zalo:sendFile', open.zaloId, {
         filePath: bossPath,
         threadId: open.threadId,
-        type: conv && isGroup(conv) ? 1 : 0,
+        type: (conv ? isGroup(conv) : get().openIsGroup) ? 1 : 0,
       });
       setTimeout(() => get().refreshOpenThread(), 1500);
     } catch (e) {
@@ -210,10 +268,67 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
+  async react(m, emoji, reactionType) {
+    const key = threadKey(m.owner_zalo_id, m.thread_id);
+    const me = m.owner_zalo_id;
+    // Optimistic: my reaction replaces my previous one
+    const patch = (row: Message): Message => {
+      let r: any = {};
+      try { r = row.reactions ? JSON.parse(row.reactions) : {}; } catch { r = {}; }
+      const em: Record<string, { total: number; users: Record<string, number> }> = r.emoji || {};
+      const prev = r.lastByUser?.[me];
+      if (prev && em[prev]) {
+        em[prev] = { total: Math.max(0, em[prev].total - 1), users: { ...em[prev].users } };
+        delete em[prev].users[me];
+        if (!em[prev].total) delete em[prev];
+      }
+      em[emoji] = { total: (em[emoji]?.total || 0) + 1, users: { ...(em[emoji]?.users || {}), [me]: 1 } };
+      const total = Object.values(em).reduce((n, e) => n + e.total, 0);
+      return { ...row, reactions: JSON.stringify({ total, lastReact: emoji, emoji: em, lastByUser: { ...(r.lastByUser || {}), [me]: emoji } }) };
+    };
+    set(s => ({ messages: { ...s.messages, [key]: (s.messages[key] || []).map(row => (row.msg_id === m.msg_id ? patch(row) : row)) } }));
+    await api.react(m.owner_zalo_id, m, reactionType);
+  },
+
+  async undo(m) {
+    await api.undo(m.owner_zalo_id, m);
+    const key = threadKey(m.owner_zalo_id, m.thread_id);
+    set(s => ({ messages: { ...s.messages, [key]: (s.messages[key] || []).map(row => (row.msg_id === m.msg_id ? { ...row, is_recalled: 1 } : row)) } }));
+  },
+
+  async markUnread(zaloId, threadId) {
+    await api.markUnread(zaloId, threadId);
+    setUnread(zaloId, threadId, 1);
+  },
+
+  async markRead(zaloId, threadId) {
+    await api.markRead(zaloId, threadId);
+    setUnread(zaloId, threadId, 0);
+  },
+
+  async setFolder(zaloId, folderId, threadId, add) {
+    await api.setFolderThread(zaloId, folderId, threadId, add);
+    await get().loadFolders();
+    reloadActiveListSoon();
+  },
+
+  reloadLatest() {
+    const open = get().openThread;
+    if (!open) return;
+    const key = threadKey(open.zaloId, open.threadId);
+    api.getMessages(open.zaloId, open.threadId)
+      .then(rows => set(s => ({ messages: { ...s.messages, [key]: mergeMessages(s.messages[key] || [], rows) } })))
+      .catch(() => {});
+  },
+
   attachLive() {
     detachLive?.();
     detachLive = onSocketEvent((channel, data) => {
       if (channel === 'event:message') onLiveMessage(data?.zaloId, data?.message);
+      else if (channel === 'event:reaction' || channel === 'event:undo') {
+        const open = get().openThread;
+        if (open && (!data?.zaloId || data.zaloId === open.zaloId)) get().reloadLatest();
+      }
       else if (channel === 'db:chatFoldersChanged') void get().loadFolders().then(reloadActiveListSoon);
     });
   },
@@ -241,6 +356,18 @@ function markFailed(open: { zaloId: string; threadId: string }, tempId: string):
   useChatStore.setState(s => ({
     messages: { ...s.messages, [key]: (s.messages[key] || []).map(m => (m.msg_id === tempId ? { ...m, pending: false, failed: true } : m)) },
   }));
+}
+
+function setUnread(zaloId: string, threadId: string, count: number): void {
+  useChatStore.setState(s => {
+    const lists: Record<string, ListState> = {};
+    for (const [k, l] of Object.entries(s.lists)) {
+      lists[k] = k.startsWith(`${zaloId}|`)
+        ? { ...l, items: l.items.map(c => (c.contact_id === threadId ? { ...c, unread_count: count } : c)) }
+        : l;
+    }
+    return { lists };
+  });
 }
 
 function reloadActiveListSoon(): void {
