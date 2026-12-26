@@ -1,3 +1,4 @@
+import { ZALO_TEXT_LIMIT, splitLongText } from './splitLongText';
 import {
     MuteAction,
     MuteDuration,
@@ -346,6 +347,24 @@ export default class ZaloService {
 
             if (styles) {
                 messageContent.styles = typeof styles === 'string' ? JSON.parse(styles) : styles;
+            }
+
+            // Zalo drops text over ~2000 characters: send it as several messages (quote on the first one)
+            const text = typeof messageContent.msg === 'string' ? messageContent.msg : '';
+            if (text.length > ZALO_TEXT_LIMIT && !messageContent.attachments) {
+                const parts = splitLongText(text, messageContent.styles as any, messageContent.mentions as any);
+                Logger.log(`[ZaloService] Long text (${text.length} chars) → ${parts.length} messages`);
+                let first: { message: SendMessageResult | null; attachment: SendMessageResult[] } | null = null;
+                for (let i = 0; i < parts.length; i++) {
+                    const { styles: partStyles, mentions: partMentions, ...rest } = messageContent as any;
+                    const part: MessageContent = { ...rest, msg: parts[i].msg };
+                    if (i > 0) delete (part as any).quote;
+                    if (parts[i].styles) part.styles = parts[i].styles as any;
+                    if (parts[i].mentions) part.mentions = parts[i].mentions as any;
+                    const r = await apiSending.sendMessage(part, threadId, type);
+                    first ??= r;
+                }
+                return first!;
             }
 
             return await apiSending.sendMessage(messageContent, threadId, type);
