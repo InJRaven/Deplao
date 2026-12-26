@@ -1,6 +1,7 @@
 /**
  * Conversation lists, open conversation messages, chat folders, and live updates from the Boss socket.
  */
+import { AppState } from 'react-native';
 import { create } from 'zustand';
 import * as api from '../api/boss';
 import { onSocketEvent } from '../api/socket';
@@ -8,6 +9,7 @@ import type { BootData } from '../api/boss';
 import type { ChatFolder, ChatFolderThread, Conversation, Message } from '../types';
 import { isGroup } from '../types';
 import { previewText, rowFromLive } from '../lib/messages';
+import { clearThreadNotification, notifyMessage } from '../lib/notify';
 
 /**
  * Conversation list filter, same as the desktop list (ConversationList: tabs + the ⋮ menu): they combine.
@@ -184,6 +186,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   async openConversation(zaloId, threadId, isGroupThread) {
     set({ openThread: { zaloId, threadId }, openIsGroup: !!isGroupThread });
+    clearThreadNotification(zaloId, threadId);
     const key = threadKey(zaloId, threadId);
     const rows = await api.getMessages(zaloId, threadId);
     set(s => ({
@@ -436,4 +439,26 @@ function onLiveMessage(zaloId: string, raw: any): void {
     return { lists };
   });
   if (!found) reloadActiveListSoon();
+  if (!row.is_self && !(isOpen && AppState.currentState === 'active')) notifyLive(zaloId, row, raw);
+}
+
+/** System notification for a message from someone else, unless the conversation or one of its folders is muted. */
+function notifyLive(zaloId: string, row: Message, raw: any): void {
+  const s = useChatStore.getState();
+  const conv = s.findConversation(zaloId, row.thread_id);
+  if (Number(conv?.is_muted) === 1) return;
+  const mutedFolder = s.folderThreads.some(t => t.owner_zalo_id === zaloId && t.thread_id === row.thread_id
+    && Number(s.folders.find(f => f.id === t.folder_id)?.muted) === 1);
+  if (mutedFolder) return;
+  const group = raw?.type === 1 || (!!conv && isGroup(conv));
+  const name = conv?.alias || conv?.display_name || (group ? 'Nhóm' : row.sender_name) || 'Tin nhắn mới';
+  const preview = previewText(row);
+  void notifyMessage({
+    zaloId,
+    threadId: row.thread_id,
+    name,
+    group,
+    body: group && row.sender_name ? `${row.sender_name}: ${preview}` : preview,
+    timestamp: row.timestamp,
+  });
 }

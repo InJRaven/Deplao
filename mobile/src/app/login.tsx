@@ -30,7 +30,7 @@ export default function Login() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
       <KeyboardAvoidingView behavior="height" style={styles.wrap}>
-        <Text style={styles.title}>Deplao</Text>
+        <Text style={styles.title}>DepTong</Text>
         <Text style={styles.subtitle}>Đăng nhập tài khoản nhân viên</Text>
 
         <Text style={styles.label}>Địa chỉ máy chủ</Text>

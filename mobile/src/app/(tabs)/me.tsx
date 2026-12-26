@@ -5,6 +5,7 @@ import { Image } from 'expo-image';
 import Constants from 'expo-constants';
 import { useSessionStore } from '../../store/session';
 import { connectSocket, disconnectSocket } from '../../api/socket';
+import { notificationSettings } from '../../lib/notify';
 import { Avatar, Icon, TopBar, colors, confirm, showToast, type IconName } from '../../components/ui';
 
 function Row({ icon, label, value, onPress, danger, right }: { icon: IconName; label: string; value?: string; onPress?: () => void; danger?: boolean; right?: React.ReactNode }) {
@@ -37,6 +38,12 @@ export default function Me() {
   const clearCache = async () => {
     await Promise.all([Image.clearDiskCache(), Image.clearMemoryCache()]).catch(() => {});
     showToast('Đã xoá bộ nhớ đệm ảnh');
+  };
+
+  const openBattery = async () => {
+    // Xiaomi / Oppo / Huawei have their own "autostart / background" screen besides Android's battery optimisation
+    if (await notificationSettings.openPowerManager().catch(() => false)) return;
+    await notificationSettings.openBattery();
   };
 
   return (
@@ -76,6 +83,12 @@ export default function Me() {
 
         <Text style={styles.section}>Cài đặt</Text>
         <View style={styles.card}>
+          {notificationSettings.supported && (
+            <>
+              <Row icon="notifications-outline" label="Âm thanh và rung thông báo" onPress={() => { void notificationSettings.openChannel(); }} />
+              <Row icon="battery-charging-outline" label="Chạy nền (tắt tối ưu pin)" onPress={() => { void openBattery().catch(() => {}); }} />
+            </>
+          )}
           <Row icon="refresh-outline" label="Kết nối lại" onPress={reconnect} />
           <Row icon="images-outline" label="Xoá bộ nhớ đệm ảnh" onPress={() => { void clearCache(); }} />
           <Row icon="server-outline" label="Máy chủ" value={bossUrl.replace(/^https?:\/\//, '')} />
@@ -83,7 +96,7 @@ export default function Me() {
         </View>
 
         <View style={[styles.card, { marginTop: 16 }]}>
-          <Row icon="log-out-outline" label="Đăng xuất" danger onPress={() => confirm('Đăng xuất khỏi Deplao? Bạn sẽ cần nhập lại mật khẩu.', 'Đăng xuất', () => { void useSessionStore.getState().logout(); })} />
+          <Row icon="log-out-outline" label="Đăng xuất" danger onPress={() => confirm('Đăng xuất khỏi DepTong? Bạn sẽ cần nhập lại mật khẩu.', 'Đăng xuất', () => { void useSessionStore.getState().logout(); })} />
         </View>
       </ScrollView>
     </View>

@@ -1,21 +1,21 @@
 {
   "expo": {
-    "name": "Deplao",
+    "name": "DepTong",
     "slug": "deplao-mobile",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#14B8A6",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.deplao.mobile",
-      "versionCode": 1,
+      "versionCode": 3,
       "permissions": [
         "android.permission.CAMERA"
       ]
@@ -27,11 +27,31 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Deplao cần quyền ảnh để gửi ảnh vào hội thoại.",
-          "cameraPermission": "Deplao cần quyền camera để chụp và gửi ảnh."
+          "photosPermission": "DepTong cần quyền ảnh để gửi ảnh vào hội thoại.",
+          "cameraPermission": "DepTong cần quyền camera để chụp và gửi ảnh."
         }
       ],
-      "expo-document-picker"
+      "expo-document-picker",
+      [
+        "react-native-notify-kit",
+        {
+          "android": {
+            "foregroundService": {
+              "types": [
+                "specialUse"
+              ],
+              "specialUseSubtype": "Giữ kết nối tới máy chủ của công ty để nhận tin nhắn mới khi tắt màn hình"
+            },
+            "icons": [
+              {
+                "name": "ic_notification",
+                "path": "./assets/notification-icon.png",
+                "type": "small"
+              }
+            ]
+          }
+        }
+      ]
     ],
     "scheme": "deplao",
     "platforms": [

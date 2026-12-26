@@ -7,6 +7,7 @@ import { login as apiLogin, getBoot } from '../api/boss';
 import { setSession, setReloginHandler } from '../api/client';
 import { connectSocket, disconnectSocket, resetSocketPosition, setSocketCallbacks } from '../api/socket';
 import type { Account } from '../types';
+import { startConnectionService, stopConnectionService } from '../lib/notify';
 import { useChatStore } from './chat';
 
 export const DEFAULT_BOSS_URL = 'https://deplao.viethapremium.site';
@@ -87,6 +88,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   async logout() {
     disconnectSocket();
+    void stopConnectionService();
     resetSocketPosition();
     await Promise.all([KEY.pass, KEY.token].map(k => storage.removeItem(k)));
     setSession({ bossUrl: get().bossUrl, token: '' });
@@ -120,4 +122,5 @@ function startLive(): void {
   });
   useChatStore.getState().attachLive();
   connectSocket();
+  void startConnectionService();
 }
