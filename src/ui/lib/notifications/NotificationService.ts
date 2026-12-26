@@ -151,7 +151,7 @@ export function showDesktopNotification(
   if (Notification.permission !== 'granted') return;
   // Cài đặt → Hội thoại → anti-peeking: an OS notification cannot be blurred, so what is hidden stays out of it
   const display = useChatDisplayStore.getState();
-  if (display.hideNames) title = 'Deplao';
+  if (display.hideNames) title = 'DepTong';
   if (display.hidePreview || display.hideMessages) body = tr('Tin nhắn mới');
   if (display.hideAvatars) icon = undefined;
 

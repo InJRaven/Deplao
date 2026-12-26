@@ -225,7 +225,7 @@ export function RemoteCopyDetails({ copy, appVersion = APP_VERSION }: { copy: Re
       <span className={cn('block text-11', newer ? 'text-warning' : 'text-subtle-foreground')}>
         {newer
           ? tr('Tạo bởi Deplao {{appVersion}}, mới hơn bản đang dùng ({{appVersion1}}). Cập nhật app trước khi khôi phục.', { appVersion: copy.appVersion, appVersion1: appVersion })
-          : `Deplao ${copy.appVersion}`}
+          : `DepTong ${copy.appVersion}`}
       </span>
     </span>
   );

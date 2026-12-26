@@ -180,7 +180,7 @@ function FallbackTitleBar() {
   return (
     <div className="flex h-9 flex-shrink-0 items-center justify-between border-b border-border bg-card"
       style={{ WebkitAppRegion: 'drag' } as any}>
-      <span className="text-sm font-bold text-blue-400" style={{ paddingLeft: isMac ? 72 : 12 }}>Deplao</span>
+      <span className="text-sm font-bold text-blue-400" style={{ paddingLeft: isMac ? 72 : 12 }}>DepTong</span>
       {!isMac && (
         <div className="flex" style={{ WebkitAppRegion: 'no-drag' } as any}>
           <button type="button" className={buttonClass} title={tr('Thu nhỏ')} onClick={() => ipc.window?.minimize()}>

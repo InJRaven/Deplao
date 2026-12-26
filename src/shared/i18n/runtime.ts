@@ -109,11 +109,18 @@ function pseudo(source: string): string {
   return letters ? `[${source} ${'·'.repeat(Math.max(1, Math.ceil(letters * 0.3)))}]` : source;
 }
 
+/** Display name of this build: a renamed fork (see TRADEMARKS.md), so UI text shows it instead of "Deplao". */
+export const APP_NAME = 'DepTong';
+
+function brand(text: string): string {
+  return text.includes('Deplao') ? text.replace(/\bDeplao\b/g, APP_NAME) : text;
+}
+
 /** Translation template for `key` (still holding `{{vars}}` and `<0>` tags); `source` when nothing matches. */
 export function resolveTemplate(key: string, source: string, vars?: TrVars): string {
-  if (state.lang === SOURCE_LANGUAGE) return source;
+  if (state.lang === SOURCE_LANGUAGE) return brand(source);
   if (state.lang === PSEUDO_LANGUAGE) return pseudo(source);
-  return pickEntry(state.messages[key], vars) ?? pickEntry(state.fallback[key], vars) ?? source;
+  return brand(pickEntry(state.messages[key], vars) ?? pickEntry(state.fallback[key], vars) ?? source);
 }
 
 const VAR_RE = /\{\{([A-Za-z_$][\w$]*)\}\}/g;

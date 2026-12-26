@@ -554,7 +554,7 @@ export default function TopBar() {
       <div className="flex items-center gap-2 px-3" style={{ WebkitAppRegion: 'no-drag', paddingLeft: isMac ? 72 : 12 } as any}>
         <span className="inline-flex items-center gap-1.5">
           <img src={deplaoLogo} alt="" aria-hidden draggable={false} className="size-5 shrink-0 select-none" />
-          <span className="text-blue-400 font-bold text-sm">Deplao</span>
+          <span className="text-blue-400 font-bold text-sm">DepTong</span>
         </span>
         <span className="text-muted-foreground text-xs">v{APP_VERSION}</span>
         {updateInfo && (updateStatus === 'available' || updateStatus === 'downloading' || updateStatus === 'downloaded') && (

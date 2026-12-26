@@ -233,7 +233,9 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "allowElevation": true,
-      "artifactName": "${productName}-Setup-${version}.${ext}",
+      "artifactName": "DepTong-Setup-${version}.${ext}",
+      "shortcutName": "DepTong",
+      "uninstallDisplayName": "DepTong ${version}",
       "perMachine": false,
       "deleteAppDataOnUninstall": false
     },
@@ -253,7 +255,7 @@
       }
     },
     "dmg": {
-      "title": "Deplao"
+      "title": "DepTong"
     },
     "linux": {
       "target": [

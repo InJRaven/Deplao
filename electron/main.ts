@@ -195,6 +195,7 @@ app.commandLine.appendSwitch('lang', 'vi-VN');
 app.commandLine.appendSwitch('accept-lang', 'vi-VN,vi;q=0.9');
 
 // Set the app name (shown on the taskbar, tray, macOS dock)
+// Stays 'Deplao' in the DepTong build: it names the userData folder, so installed machines keep their data and logins.
 app.setName('Deplao');
 
 // Windows: set the AppUserModelId so the taskbar / notifications show the right icon & name
@@ -279,7 +280,7 @@ let trayUnreadCount = 0;
 let mcpPendingApprovals = 0;
 /** "Deplao - 3 tin chưa đọc · 2 tin AI chờ duyệt": the unread part as it always was, the approvals part only while some wait. */
 function refreshTrayTooltip() {
-  const base = trayUnreadCount > 0 ? tr('Deplao - {{count}} tin chưa đọc', { count: trayUnreadCount }) : 'Deplao';
+  const base = trayUnreadCount > 0 ? tr('Deplao - {{count}} tin chưa đọc', { count: trayUnreadCount }) : 'DepTong';
   tray?.setToolTip(mcpPendingApprovals > 0 ? `${base} · ${tr('{{count}} tin AI chờ duyệt', { count: mcpPendingApprovals })}` : base);
 }
 let rendererReportedReady = false;
@@ -528,7 +529,7 @@ function createWindow() {
     height: 800,
     minWidth: 900,
     minHeight: 600,
-    title: 'Deplao',
+    title: 'DepTong',
     // Windows: frameless → custom title bar
     // macOS: hiddenInset → hides the title bar, keeps the traffic light buttons
     frame: isMac,
@@ -907,7 +908,7 @@ function createTray() {
 
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
 
-  tray.setToolTip('Deplao');
+  tray.setToolTip('DepTong');
   tray.setContextMenu(buildTrayMenu());
 
   // Double-click the tray → open the app

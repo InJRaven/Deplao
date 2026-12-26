@@ -58,7 +58,7 @@ export function OverviewPanel() {
           <BotIcon className="w-5 h-5" />
         </span>
         <div>
-          <h3 className="text-foreground font-bold text-base">Deplao</h3>
+          <h3 className="text-foreground font-bold text-base">DepTong</h3>
           <p className="text-muted-foreground text-xs mt-0.5 leading-relaxed">
             {trx('Phần mềm desktop quản lý nhiều tài khoản <0>Zalo</0> (cá nhân / Business), <1>Facebook Messenger</1>, <2>WhatsApp</2>, <3>Instagram</3>, <4>Telegram</4> (tài khoản cá nhân) và <5>Telegram Bot</5> trong một ứng dụng. Tích hợp CRM, chiến dịch gửi tin, Workflow tự động, Trợ lý AI, POS - vận chuyển - thanh toán và quản lý công việc nội bộ, giúp đội bán hàng, chăm sóc khách hàng và marketing làm việc tập trung.', { 0: <strong className="text-foreground" />, 1: <strong className="text-foreground" />, 2: <strong className="text-foreground" />, 3: <strong className="text-foreground" />, 4: <strong className="text-foreground" />, 5: <strong className="text-foreground" /> })}
           </p>
