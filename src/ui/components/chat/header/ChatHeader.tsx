@@ -20,7 +20,8 @@ import { fetchContactInfo } from '@/hooks/chat/useZaloEvents';
 import { extractUserProfile } from '../../../../utils/zalo/profileUtils';
 import { fetchAllAliases } from '@/lib/zalo/zaloAliasUtils';
 import { Spinner } from '@/components/common/PageLoading';
-import { BotIcon, ClockIcon, CloudIcon, RefreshIcon } from '@/components/common/icons';
+import { BotIcon, ClockIcon, CloudIcon, PhoneIcon, RefreshIcon, VideoIcon } from '@/components/common/icons';
+import { useStartZaloCall, useZaloCallAvailable } from '@/hooks/zalo/useZaloCall';
 import { zaloAutoDeleteLabel } from '../../../../shared/zalo/zaloAutoDelete';
 import { disappearingLabel } from '../../../../shared/facebook/facebookDisappearing';
 import { isMyDocumentsThread, isSavedMessagesAccount, myDocumentsTitle, showsMyDocumentsIcon } from '@/lib/chat/zalo/myDocuments';
@@ -66,6 +67,8 @@ export default function ChatHeader() {
   // Red dot on the integration button until Ship Nhanh is opened in the quick panel (IntegrationQuickPanel clears it)
   const shipNhanhSeen = useFeatureSeen('shipNhanh');
   const isMobile = useIsMobile();
+  const zaloCallAvailable = useZaloCallAvailable();
+  const startZaloCall = useStartZaloCall();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
@@ -683,6 +686,10 @@ export default function ChatHeader() {
   const isFacebookDM = !isGroup && isFacebook(activeAccount?.channel);
   const groupInfo = isGroup ? (groupInfoCache[activeAccountId] || {})[activeThreadId] : undefined;
   const isTelegramGroup = isGroup && isTelegram(threadChannel);
+  // Zalo 1-1 voice call (the call window does the rest; an employee machine places the call through Boss's Zalo session)
+  const canCallZalo = zaloCallAvailable && !isGroup && !isMyDocs && isZalo(activeAccount?.channel) && /^\d{5,25}$/.test(String(activeThreadId || ''));
+  // The call window's name: never the id the header falls back to (main then looks the name up itself)
+  const callPeerName = contact?.alias || contact?.display_name || '';
   const telegramMemberCount = Number(groupInfo?.memberCount || contact?.telegram_members_count || 0);
   const telegramOnlineCount = Number(groupInfo?.onlineCount || contact?.telegram_online_count || 0);
   const telegramAudienceLabel = (groupInfo?.peerType || contact?.telegram_peer_type) === 'channel'
@@ -961,7 +968,6 @@ export default function ChatHeader() {
                       style={{ backgroundColor: label.color || '#3b82f6', color: label.text_color || '#ffffff' }}
                       title={tr('{{name}} - Nhãn Local', { name: label.name })}
                     >
-                      {label.emoji && <span>{label.emoji}</span>}
                       <span>{label.name}</span>
                     </button>
                   ))}
@@ -977,6 +983,28 @@ export default function ChatHeader() {
         </div>
 
         <div className="flex items-center gap-1">
+          {canCallZalo && (
+            <>
+              <button
+                type="button"
+                title={tr('Gọi thoại Zalo')}
+                aria-label={tr('Gọi thoại Zalo')}
+                onClick={() => void startZaloCall({ zaloId: activeAccountId, peerId: activeThreadId, peerName: callPeerName, peerAvatar: contact?.avatar_url || '' })}
+                className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors hover:bg-muted text-muted-foreground hover:text-foreground press-sm"
+              >
+                <PhoneIcon className="size-5" />
+              </button>
+              <button
+                type="button"
+                title={tr('Gọi video Zalo')}
+                aria-label={tr('Gọi video Zalo')}
+                onClick={() => void startZaloCall({ zaloId: activeAccountId, peerId: activeThreadId, peerName: callPeerName, peerAvatar: contact?.avatar_url || '', video: true })}
+                className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors hover:bg-muted text-muted-foreground hover:text-foreground press-sm"
+              >
+                <VideoIcon className="size-5" />
+              </button>
+            </>
+          )}
           <button
             title={tr('Tìm kiếm tin nhắn')}
             onClick={toggleSearch}

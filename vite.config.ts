@@ -1,9 +1,18 @@
-import { defineConfig, type UserConfig } from 'vite';
+import { defineConfig, normalizePath, type UserConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 
 const pkg = require('./package.json');
 const isProd = process.env.NODE_ENV === 'production' || process.env.BUILD_TARGET === 'production';
+
+/**
+ * Big folders the interface is not built from: compiled code, docs, tests, the Go bridges and their build caches, old worktrees.
+ * The dev server keeps a system handle open for every file it watches, in memory Windows cannot page out: 64,000 files with
+ * these folders, 2,700 without.
+ */
+const NOT_WATCHED = [
+  'tmp', 'docs', '.claude', 'dist-electron', 'dist-electron-build', 'src/__tests__', 'src/bridge-*', 'src/.tmp-*',
+].map((dir) => `${normalizePath(__dirname)}/${dir}/**`);
 
 // No obfuscation of the renderer bundle (big desktop apps ship minified code only). A string-array obfuscator with RC4 +
 // split strings made render-like code 25-38x slower in a micro-benchmark, and its old `include` pattern (output file names)
@@ -47,6 +56,8 @@ const config: UserConfig = {
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),
+        // Zalo call window (electron/app/calls/callWindow.ts)
+        call: resolve(__dirname, 'call.html'),
       },
       output: {
         // Tách vendor chunk để obfuscator không xử lý node_modules
@@ -54,13 +65,15 @@ const config: UserConfig = {
           if (id.includes('node_modules')) return 'vendor';
         },
         chunkFileNames: 'assets/[name]-[hash].js',
-        entryFileNames: 'assets/index-[hash].js',
+        // The main window keeps its index-[hash].js name; other pages are named after their input (call-[hash].js)
+        entryFileNames: (chunk) => (chunk.name === 'main' ? 'assets/index-[hash].js' : 'assets/[name]-[hash].js'),
       },
     },
   },
   server: {
     port: 27799,
     strictPort: true,
+    watch: { ignored: NOT_WATCHED },
   },
   resolve: {
     alias: {

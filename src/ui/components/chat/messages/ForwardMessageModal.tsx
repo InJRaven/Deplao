@@ -15,9 +15,10 @@ import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { formatMsgTime } from '@/lib/chat/messages/messageParser';
 import { messageRowPreview } from '@/lib/chat/messages/starredMessages';
 import { QuoteVideoMark } from './QuoteVideoMark';
+import { PreviewText } from './PreviewText';
 import { CHANNEL, isZalo, isTelegram, isFacebook } from '@/lib/channels/channelHelper';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 
 const PAGE_SIZE = 50;
@@ -341,8 +342,8 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
   const TABS: { key: TabKey; label: string; icon: React.ReactNode }[] = [
     { key: 'recent', label: tr('Gần nhất'), icon: <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> },
     { key: 'friends', label: tr('Bạn bè'), icon: <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> },
-    { key: 'groups', label: tr('Nhóm'), icon: <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg> },
-    { key: 'categories', label: tr('Nhãn'), icon: <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg> },
+    { key: 'groups', label: trc('tên mục', 'Nhóm'), icon: <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg> },
+    { key: 'categories', label: trc('tên mục', 'Nhãn'), icon: <svg width="0.8125rem" height="0.8125rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg> },
   ];
 
   const grpCache = useMemo(() => groupInfoCache[selectedAccountId] || {}, [selectedAccountId, groupInfoCache]);
@@ -383,7 +384,7 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
               {mode === 'share' ? tr('Chia sẻ tới') : tr('Chuyển tiếp {{v1}}', { v1: msgCount > 1 ? tr('{{msgCount}} tin nhắn', { msgCount }) : tr('tin nhắn') })}
             </DialogTitle>
             <DialogDescription className="mt-0.5 truncate max-w-[21.875rem] text-xs">
-              {mode === 'share' ? tr('Điền sẵn vào ô soạn tin, chưa gửi') : previewText}
+              {mode === 'share' ? tr('Điền sẵn vào ô soạn tin, chưa gửi') : <PreviewText text={previewText} />}
             </DialogDescription>
           </div>
           </div>
@@ -514,7 +515,7 @@ export default function ForwardMessageModal({ messages, onClose, onForward, mode
                   onClick={() => setSelectedLabelId(selectedLabelId === l.id ? null : l.id)}
                   className={`flex-shrink-0 flex items-center gap-1 text-xs px-2.5 py-1 rounded-full border transition-colors ${selectedLabelId === l.id ? 'text-foreground' : 'text-foreground/80 hover:border-border-strong'}`}
                   style={{ borderColor: selectedLabelId === l.id ? (l.color || '#3b82f6') : '#4b5563', backgroundColor: selectedLabelId === l.id ? (l.color || '#3b82f6') + '40' : 'transparent' }}>
-                  {l.emoji && <span>{l.emoji}</span>}
+                  <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: l.color || '#3b82f6' }} />
                   <span>{effectiveLabelSource === 'local' ? l.name : (l as any).text}</span>
                 </button>
               ))}

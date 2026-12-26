@@ -18,6 +18,259 @@ interface VersionEntry {
 // ─── Changelog data - add the new entry at the TOP of the array when there is an update ────────
 const CHANGELOG: VersionEntry[] = [
   {
+    version: '26.12.6',
+    date: '12/2026',
+    type: 'minor',
+    highlights: [
+      tr('✅ Biết khách xem tin chưa: dấu đã gửi, đã nhận, đã xem hiện ngay ở danh sách hội thoại (Telegram, Messenger, WhatsApp, Instagram).'),
+      tr('💻 Cửa sổ bị đen hoặc đứng tự phục hồi: Deplao dựng lại giao diện, các kênh vẫn kết nối.'),
+      tr('🤖 AI Agent tra được giá, tồn kho, đơn hàng, tiền về của shop và đọc được PDF, Word, Excel khách gửi.'),
+      tr('👥 Quản lý nhóm và kênh Telegram ngay trong Deplao: quyền thành viên, quản trị viên, link mời, duyệt người vào, nhật ký.'),
+      tr('📋 Telegram Bot làm được nhiều hơn: tự soạn menu lệnh cho khách bấm, nhân viên trả lời khách qua bot.'),
+      tr('🍎 Mac cập nhật ngay trong app kể từ bản sau. Riêng bản này, máy Mac cần tải về cài tay thêm một lần.'),
+    ],
+    changes: [
+      {
+        category: 'new',
+        items: [
+          tr('Danh sách hội thoại hiện trạng thái tin cuối bạn gửi: ✓ đã gửi, ✓✓ xám đã nhận, ✓✓ xanh đã xem, đổi ngay khi khách xem. Có trên Telegram, Messenger, WhatsApp, Instagram; Zalo, Telegram Bot, kênh phát tin Telegram và My Documents vẫn dùng dấu ↩.'),
+          tr('Thêm 3 bộ lọc trong menu ⋮ của danh sách hội thoại: Cá nhân hoặc Nhóm; Nhắc đến tôi (hội thoại chưa đọc có người @ bạn); Có lịch hẹn (sắp tới, hôm nay, 7 ngày tới, mọi lúc hoặc từ ngày đến ngày). Dùng chung được với các bộ lọc khác.'),
+          tr('Telegram Bot: mục Menu của bot ở Cài đặt → Tài khoản → chọn bot, hoặc nút + cạnh ô tìm hội thoại. Deplao đọc menu đang có của bot; bạn sửa tên mục, lệnh và câu trả lời rồi bấm Cập nhật lên Telegram. Nút Menu mở danh sách lệnh hoặc một trang web.'),
+          tr('Telegram Bot: câu trả lời của menu nằm trong workflow "Menu @tênbot", mở ra gắn thêm nút bấm, AI hoặc tra đơn được. Bước "Khi user gửi lệnh cho Bot" có nút Thêm vào menu để đưa lệnh lên menu.'),
+          tr('Telegram Bot: nhân viên có quyền Tin nhắn trả lời khách qua bot từ máy của mình, gồm chữ, ảnh, album, video, tệp, ghi âm, sticker, bình chọn; trả lời trích dẫn, sửa, xoá, ghim, thả cảm xúc, chuyển tiếp. Máy Boss và máy nhân viên đều cần lên bản này.'),
+          tr('Telegram: trang Quản lý nhóm, Quản lý kênh trong thông tin hội thoại có thêm mô tả, Riêng tư hoặc Công khai, quyền của thành viên, chế độ chậm, chủ đề, cảm xúc, chặn sao chép và chuyển tiếp, tự xoá tin nhắn, nhóm thảo luận, nhật ký quản trị 48 giờ, nâng cấp lên siêu nhóm, chuyển quyền sở hữu.'),
+          tr('Telegram: tạo link mời riêng cho từng nơi quảng cáo, xem ai vào nhóm qua link nào, duyệt yêu cầu tham gia.'),
+          tr('Telegram: chọn từng quyền và chức danh cho quản trị viên; hạn chế thành viên (hẹn ngày tự gỡ được), xoá khỏi nhóm, chặn, bỏ chặn, xoá mọi tin nhắn của một người.'),
+          tr('Kết nối AI Agent (MCP): AI tra giá, tồn kho, đơn của khách trong Nhanh.vn, KiotViet, Haravan, Sapo, Pancake POS, tiền đã về trong Casso, SePay và đọc thông tin shop bạn viết cho trợ lý AI (đổi trả, phí ship, cách xưng hô). Chỉ xem, không sửa đơn. Kết nối đang giới hạn quyền hoặc tài khoản thì bạn tự bật thêm nhóm Bán hàng.'),
+          tr('Kết nối AI Agent (MCP): AI mở được PDF, Word, Excel khách gửi (trừ tệp có mật khẩu); gửi được ảnh, bảng giá có sẵn trong thư viện và tin nhắn nhanh; tìm tin theo chat riêng hoặc nhóm, tin của khách, loại tin, ngày; tìm khách đã lâu không nhắn.'),
+          tr('Kết nối AI Agent (MCP): tin AI gửi có chữ "AI gửi" cạnh giờ gửi, chỉ hiện trong Deplao, khách không thấy. Nhật ký lọc được Tin đã gửi, bấm vào dòng là mở đúng tin đó.'),
+          tr('Kết nối AI Agent (MCP): thêm Google Antigravity, Deplao tự thêm kết nối vào tệp cấu hình của Antigravity trên máy bạn.'),
+          tr('Casso: kết nối bằng App ID và App Secret tạo ở open.casso.vn. API Key cũ chỉ còn chạy đến 31/12/2026, shop đang dùng nên đổi trước ngày đó; webhook không bị ảnh hưởng.'),
+          tr('macOS: từ bản sau, Deplao cập nhật ngay trong app như trên Windows và Linux. Riêng bản này, máy Mac vẫn cần tải về cài tay thêm một lần.'),
+          tr('Ứng dụng Trợ lý AI trên máy (Kho ứng dụng) dùng được thêm gói Google AI Pro qua Google Antigravity, bên cạnh ChatGPT và Claude.'),
+          tr('API có thêm 21 thao tác: quản lý nhóm Telegram (link mời, hạn chế thành viên, chức danh, nhật ký quản trị), tra sản phẩm, đơn hàng, tiền về của shop, lấy một tệp trong thư viện. Tìm tin nhắn lọc được theo loại tin, người gửi và ngày. Key đang giới hạn quyền cần bật thêm nhóm Bán hàng.'),
+        ],
+      },
+      {
+        category: 'improved',
+        items: [
+          tr('Telegram: chuyển tiếp trong cùng một tài khoản dùng đúng tính năng chuyển tiếp của Telegram, tin mới ghi "Chuyển tiếp từ …" như app Telegram, album và bình chọn giữ nguyên. Khi tin gốc đã xoá hoặc nguồn chặn chuyển tiếp, Deplao gửi lại nội dung thành tin mới và báo có bao nhiêu tin như vậy.'),
+          tr('Telegram Bot: gõ / rồi bấm hoặc nhấn Enter vào một lệnh là gửi luôn như app Telegram; nhấn Tab để điền lệnh vào ô rồi viết thêm.'),
+          tr('Tin nhắn nhanh: danh sách "/" xếp phím tắt khớp nhất lên đầu và ẩn tin đã tắt. Phím tắt bị trùng thì Deplao hiện tin đang dùng phím đó, chỉ thay khi bạn bấm "Ghi đè bằng bản này".'),
+          tr('Trợ lý AI: tệp kiến thức không đọc được (bản scan, có mật khẩu) ghi rõ lý do dưới danh sách tệp. Mỗi tệp lấy tối đa 100.000 ký tự; sheet, cột, dòng đang ẩn trong Excel không đưa cho AI.'),
+          tr('Menu ⋮ của danh sách hội thoại gọn lại theo nhóm: lưu trữ và tin đánh dấu, lọc, kênh, tự động.'),
+          tr('Cửa sổ báo bản cập nhật to hơn, nội dung có tiêu đề, gạch đầu dòng, chữ đậm như trên GitHub; khi tải hiện dung lượng và tốc độ, lỗi thì có nút Thử lại và link tải tay. Bạn thấy cửa sổ mới từ lần cập nhật sau.'),
+          tr('Telegram: ô mã quốc gia và ô số điện thoại ở màn đăng nhập nằm cùng một dòng; lỗi đăng nhập hiện bằng tiếng Việt, kèm thời gian phải chờ nếu Telegram yêu cầu.'),
+          tr('Telegram: Mini App không mở được thì báo rõ lý do, có nút Mở trong trình duyệt hoặc Tải lại, thay cho cửa sổ trắng.'),
+          tr('Telegram: kênh phát tin dùng đúng chữ Người theo dõi, Chủ kênh.'),
+          tr('Chống nhìn trộm làm mờ thêm gợi ý của AI, thanh Đang sửa tin nhắn, tên và nội dung tin đã thu hồi.'),
+          tr('Lỡ bấm ra ngoài khi đang nhập nhắc hẹn, tin nhắn nhanh hoặc workspace mới, Deplao hỏi "Bỏ thông tin đang nhập?" thay vì đóng luôn.'),
+          tr('Casso: bước lấy giao dịch trong workflow trả giao dịch mới nhất trước.'),
+          tr('Workflow: biến SĐT người gửi có ở mọi kênh, nên bước tra khách, tra đơn theo SĐT dùng được trên WhatsApp, Instagram, Messenger, Telegram Bot. WhatsApp có sẵn số, kênh khác lấy số lưu ở Thông tin hội thoại hoặc CRM.'),
+          tr('Workflow: bước Chuyển tiếp đa kênh gửi được sang WhatsApp và Instagram, tin nhiều ảnh gửi đủ các ảnh. Instagram chỉ nhận ảnh, video, âm thanh và tin chữ tối đa 1000 ký tự.'),
+          tr('Tài khoản không nhận được tin ghi rõ "Mất kết nối nhận tin" kèm cách xử lý, thay cho "Listener chết".'),
+          tr('Hướng dẫn trong app và tài liệu API được soát lại: đúng những gì từng kênh làm được, đúng tên nút trên màn hình, thêm phần Cuộc gọi Zalo, Cài đặt → Hội thoại và trang Tổng quan của Quản lý công việc; phần Internet & Cloud viết lại theo màn hình hiện tại.'),
+          tr('Nhẹ máy hơn khi để yên: chấm đỏ ở menu ⋯ và chấm báo mất kết nối không còn nhấp nháy liên tục.'),
+          tr('Kết nối AI Agent (MCP), có từ 26.12.5 nhưng lần trước chưa ghi: chiến dịch nháp nhận danh sách người nhận, mỗi người một nội dung riêng, thêm dần được; báo cáo thời gian trả lời của từng nhân viên và báo cáo đơn hàng.'),
+        ],
+      },
+      {
+        category: 'fixed',
+        items: [
+          tr('Sửa cửa sổ Deplao bị đen hoặc đứng mãi, hay gặp khi máy thiếu RAM: app tự phát hiện và dựng lại giao diện, các kênh vẫn kết nối. Bấm F5 hoặc Ctrl+R cũng khôi phục được.'),
+          tr('Sửa Telegram: nhập sai mật khẩu 2FA một lần có thể bị Telegram khoá đăng nhập, do app gửi lại mật khẩu sai liên tục. Giờ mỗi lần bấm Xác nhận chỉ gửi một lần, sai thì báo ngay.'),
+          tr('Sửa Telegram: tài khoản nhận mã đăng nhập 6 chữ số không vào được. Ô mã nhận cả 5 và 6 chữ số, dán cả tin nhắn chứa mã cũng được, gõ sai thì sửa lại rồi xác nhận tiếp.'),
+          tr('Sửa tin nhắn nhanh: gõ "/" rồi nhấn Enter có thể lấy dòng khác với dòng đang sáng, tin có ảnh hoặc video bị gửi nhầm cho khách.'),
+          tr('Sửa tin nhắn nhanh: đổi phím tắt tạo thêm một bản thừa, sửa tin đồng bộ từ Zalo làm mất ảnh, Đồng bộ → Thêm vào ghi đè tin của shop, ảnh nhân viên chọn không lên máy Boss, xoá một tin thì bảng tự đóng.'),
+          tr('Sửa trợ lý AI: tệp kiến thức PDF, Word, Excel tải lên báo thành công nhưng nội dung rỗng. Sau khi cập nhật, Deplao tự đọc lại các tệp đó một lần, nên trợ lý có thể dùng nhiều token hơn trước.'),
+          tr('Sửa tên trạng thái đơn Nhanh.vn và KiotViet hiện sai, ví dụ đơn Nhanh.vn đang chuyển hiện thành trả hàng, đã chuyển hoàn hiện thành đã giao. Workflow đang lọc theo tên trạng thái cũ cần chọn lại.'),
+          tr('Sửa nhân bản workflow (cả qua API): chỉ sang được tài khoản cùng kênh, vì bản sao ở kênh khác bật lên mà không bao giờ chạy. Mỗi bản sao có link webhook riêng, trước đây trùng link với bản gốc nên chỉ một bản chạy.'),
+          tr('Sửa các bước chuyển tiếp trong workflow (Chuyển tiếp đa kênh, Chuyển tiếp tin nhắn của Zalo, Gửi lại nội dung của Messenger): ảnh, video, tin thoại, tệp nhận từ Zalo, Messenger, Instagram, Telegram Bot không gửi đi được; sticker Zalo gửi đi thành một đoạn mã.'),
+          tr('Sửa chuyển tiếp ảnh, video từ Messenger bị kèm thêm dòng chữ "Hình ảnh", cả trong khung chat và workflow.'),
+          tr('Sửa bộ lọc Chưa trả lời lẫn tin OA, cuộc gọi đã nghe, thẻ sinh nhật và nhắc hẹn.'),
+          tr('Sửa nhóm có bot Telegram: thông báo có người vào, rời nhóm, đổi tên, đổi ảnh giờ là dòng xám, không còn tính là tin chưa đọc, không báo tin mới, không chạy workflow "Khi Bot nhận tin nhắn". Muốn chào thành viên mới thì dùng bước "Khi thành viên vào/rời nhóm".'),
+          tr('Sửa chat với bot Telegram: số tin chưa đọc tính sai (tin của khách không được cộng), kết quả bình chọn không cập nhật, trả lời nhiều lệnh liền nhau bị lộn thứ tự, ảnh và tệp bot gửi đứng mãi ở "Đang tải về...", ghim không tới Telegram, sửa tin bị từ chối vẫn báo đã sửa.'),
+          tr('Sửa gửi ảnh hoặc tệp khi đang trả lời một tin thì mất phần trích dẫn, trên mọi kênh.'),
+          tr('Sửa nhóm Telegram: đặt quản trị viên là cho luôn mọi quyền, xoá khỏi nhóm thành chặn hẳn, xem link mời của nhóm có bot làm link cũ ngừng hoạt động, bài đăng của kênh bị lưu thành chat riêng.'),
+          tr('Sửa đổi tên nhóm làm mất ảnh nhóm, đổi ảnh làm mất tên nhóm trong danh sách (Telegram, WhatsApp, Instagram).'),
+          tr('Sửa nhân viên không gửi được tệp Thư viện qua WhatsApp và Instagram; tên nhân viên xử lý gắn nhầm sang tin ở hội thoại khác và không hiện trên WhatsApp.'),
+          tr('Sửa khôi phục dữ liệu từ đám mây: bước đăng nhập lại chưa ghi cách đăng nhập WhatsApp, Instagram và không chọn sẵn proxy cũ của hai kênh này.'),
+          tr('Sửa báo cáo nhân viên: biểu đồ Phân bổ thời gian phản hồi bỏ cột trên 24 giờ luôn trống.'),
+          tr('Sửa chiến dịch CRM: biểu đồ Trạng thái liên hệ đếm người đang gửi hai lần, nên các phần cộng lại vượt 100%.'),
+          tr('Sửa tài khoản WhatsApp, Instagram hiện mục không dùng được: tab Tìm kiếm trong CRM (tra người theo số điện thoại chỉ có ở Zalo) và Định dạng chữ trên Instagram (chữ đậm, nghiêng gửi đi thành chữ thường).'),
+          tr('Sửa API: ghim hội thoại WhatsApp, Instagram bị lỗi; tắt thông báo giờ đồng bộ lên hai kênh này, chuyển vào Khác (lưu trữ) đồng bộ lên WhatsApp.'),
+          tr('Sửa tệp gửi từ Thư viện mang tên lạ, giờ giữ đúng tên trong Thư viện.'),
+          tr('Sửa bảng và menu tự đóng khi bấm vào lựa chọn bên trong: thêm workspace loại Kết nối máy chủ, đổi trợ lý ở Gợi ý AI, ngày và Lặp lại của nhắc hẹn, ngày trong bộ lọc, Sửa hoặc Xoá sự kiện ở lịch tháng.'),
+          tr('Sửa mở tin nhắn từ Lịch làm việc hoặc từ link khi đang ở trang khác không nhảy tới đúng tin.'),
+          tr('Sửa giữ phím Enter gửi một tin nhiều lần; danh sách gợi ý đang mở mà nhấn Tab thì nhảy sang hội thoại khác.'),
+          tr('Sửa nút Cuộn xuống tin mới nhất che nút Chuyển tiếp khi đang chọn tin; ô nhập viền đỏ khi chưa có lỗi; gõ /khuyen_mai lại hiện nút Tạo lịch hẹn.'),
+          tr('Sửa AI Agent (MCP) đọc sai cuộc gọi, thẻ ngân hàng, danh thiếp, link, tin OA; báo cáo có nhiều dòng toàn số 0.'),
+          tr('Sửa Quản lý công việc gọi hai tên cho cùng một thứ: mức ưu tiên Bình thường có nơi ghi Trung bình, trạng thái Đã huỷ có nơi ghi Huỷ.'),
+          tr('Sửa hơn 70 nhãn dịch sai nghĩa hoặc sai số ít, số nhiều khi dùng tiếng Anh, tiếng Trung, nhiều nhất ở workflow, Cài đặt, chiến dịch và Internet & Cloud, ví dụ mục Lưu trữ, nhóm Kích hoạt, điều kiện Khác, nút Dừng tải ảnh.'),
+          tr('Sửa hộp xin phép quét nhóm ẩn thành viên bản tiếng Anh, tiếng Trung: có câu ghi nhầm nơi quét là máy Boss, đúng là máy chủ Deplao.'),
+          tr('Sửa bản cài cho Mac chip Intel đi kèm nhầm thư viện của chip M.'),
+        ],
+      },
+      {
+        category: 'security',
+        items: [
+          tr('Bản cài đặt không còn mở cổng gỡ lỗi khi chạy, nên chương trình khác trên cùng máy không điều khiển được Deplao qua đường đó. Bạn nên cập nhật sớm.'),
+          tr('Hội thoại Zalo ẩn bằng mã PIN giờ kín với AI Agent (MCP): không có trong kết quả nào AI nhận được, AI cũng không mở được. Key API vẫn đọc được như trước.'),
+          tr('Chuyển quyền sở hữu nhóm Telegram cần mật khẩu 2FA, chỉ nhập được trên máy Boss; Deplao không lưu và không ghi mật khẩu vào nhật ký.'),
+          tr('Tệp CSV xuất từ CRM: chữ khách nhập bắt đầu bằng dấu = không bị Excel chạy thành công thức (có từ 26.12.5).'),
+        ],
+      },
+    ],
+  },
+  {
+    version: '26.12.5',
+    date: '12/2026',
+    type: 'minor',
+    highlights: [
+      tr('🤖 Kết nối AI Agent (MCP): nhờ Claude, ChatGPT, Cursor, Gemini CLI và các AI agent khác đọc tin, tra khách, trả lời khách, dựng workflow và làm báo cáo ngay trên máy bạn.'),
+      tr('🛡 AI chỉ làm trong phạm vi bạn cho phép: mỗi agent một token riêng, bạn chọn tài khoản, quyền và cách gửi tin, thu hồi bằng một nút.'),
+      tr('🗂 Kho mẫu workflow mới: chọn mẫu theo danh mục, thêm 16 mẫu sẵn cho WhatsApp và Instagram.'),
+      tr('📝 Lọc hội thoại có ghi chú: tìm lại khách đã ghi chú, theo ngày viết ghi chú.'),
+      tr('📞 Nhân viên gọi Zalo thấy đúng tên người nhận, cuộc gọi không thành báo rõ lý do.'),
+      tr('🌤 Theme sáng dịu mắt: không còn nền trắng tinh, chữ vẫn rõ trên mọi nền.'),
+    ],
+    changes: [
+      {
+        category: 'new',
+        items: [
+          tr('Kết nối AI Agent (MCP) trong menu Công cụ: AI agent làm việc với Deplao qua 29 công cụ. Đọc và tìm tin, tra khách, nhãn, mẫu tin, tệp, việc, lịch và 12 báo cáo; soạn nháp, gửi tin, thả cảm xúc, gắn nhãn, thêm ghi chú.'),
+          tr('Kết nối được Claude Desktop, Claude Code, ChatGPT, Cursor, VS Code Copilot, Gemini CLI, Windsurf, Cline, Zed, LM Studio, JetBrains, n8n và agent khác hỗ trợ MCP. Cài một chạm: Deplao tự thêm vào tệp cấu hình của agent có trên máy (giữ bản sao tệp cũ); Claude Desktop có gói cài, Cursor, VS Code và LM Studio có link cài, agent dòng lệnh có lệnh chép sẵn.'),
+          tr('Mỗi kết nối chọn tài khoản, nhóm công cụ và cách gửi tin: Chỉ đọc; Soạn nháp (AI soạn sẵn vào ô soạn tin, bạn tự bấm Gửi); Hỏi trước khi gửi (thẻ duyệt hiện ở góc màn hình, bấm Gửi hoặc Từ chối); Gửi ngay (chọn sẵn).'),
+          tr('AI dựng được workflow mới (tạo ra ở trạng thái tắt để bạn xem lại) và chiến dịch nháp. Chạy workflow có sẵn khi bạn bật Cho phép chạy workflow; trừ chế độ Gửi ngay, mỗi lần chạy chờ bạn bấm Chạy, Từ chối hoặc Mở workflow trên thẻ duyệt.'),
+          tr('Trang Kết nối AI Agent (MCP) có 4 tab: Kết nối; Nhật ký (lọc theo ngày và theo kết nối, ghi agent nào đã gọi công cụ nào); Cài đặt (cổng, mạng nội bộ, thời gian chờ duyệt, số ngày giữ nhật ký, Ngắt tất cả); Giới thiệu với 9 việc mẫu kèm câu lệnh chép được.'),
+          tr('Lọc hội thoại có ghi chú (nút ⋮ → Có ghi chú…): mọi lúc, hôm nay, 3, 7, 30 ngày hoặc từ ngày đến ngày, tính theo ngày viết ghi chú. Dùng chung được với bộ lọc khác, chạy cả trên máy nhân viên, tự cập nhật khi thêm hoặc xoá ghi chú.'),
+          tr('16 mẫu workflow mới. WhatsApp: tự trả lời, trả lời theo từ khoá kèm vị trí, ngoài giờ, AI trả lời, AI phân loại tin, báo tin gấp qua Telegram, ghi đơn vào Google Sheets, khảo sát bằng bình chọn, gửi catalog. Instagram: tự trả lời, trả lời theo từ khoá kèm ảnh bảng size, thả tim và cảm ơn, AI trả lời, báo tin mới qua Telegram, lưu số điện thoại vào Google Sheets, ngoài giờ.'),
+        ],
+      },
+      {
+        category: 'improved',
+        items: [
+          tr('Kho mẫu workflow thiết kế lại: danh mục ở cột trái có số mẫu, thẻ mẫu ở bên phải; tìm không dấu, nhiều từ; khi xem Tất cả kênh, mỗi thẻ có logo kênh.'),
+          tr('5 mẫu Google Sheets ghi mỗi thông tin vào một cột, cột giờ dễ đọc thay cho một con số dài; mẫu ghi đơn Zalo có thêm cột số điện thoại. Dòng "Lúc" trong mẫu xin nghỉ và 3 mẫu báo tin cũng hiện giờ dễ đọc. Workflow đã cài từ mẫu cũ không tự đổi, cài lại mẫu để dùng bản mới.'),
+          tr('Cài đặt → Tài khoản: danh sách tài khoản ở bên trái (theo kênh, có ô tìm khi trên 7 tài khoản, lướt bằng phím ↑ ↓), bên phải mở sẵn mọi cài đặt của tài khoản đang chọn: thông báo, proxy, tự xoá media, quyền riêng tư Zalo, hội thoại ẩn.'),
+          tr('Các trang Cài đặt, Cài đặt ERP và trang Ứng dụng trải hết chiều rộng trên màn hình lớn.'),
+          tr('Theme sáng dịu mắt hơn: nền trang, thẻ, menu và ô nhập đậm dần theo lớp như Windows 11, không còn vùng lớn trắng tinh; chữ phụ đậm hơn, vẫn đạt chuẩn dễ đọc WCAG AA. Màu xanh của nút giữ nguyên.'),
+          tr('Cuộc gọi Zalo không thành báo rõ lý do: Zalo không phản hồi, Zalo chưa mở được cuộc gọi tới người này, tài khoản mất kết nối trên máy Boss, không kết nối tới máy Boss hoặc máy Boss không nhận lệnh. Không còn báo "(mã 0)".'),
+          tr('Hướng dẫn sử dụng trong menu Công cụ và menu ⋯ mở trang deplaoapp.com/docs trên trình duyệt, thay cho cửa sổ hướng dẫn trong app.'),
+        ],
+      },
+      {
+        category: 'fixed',
+        items: [
+          tr('Sửa nhân viên gọi Zalo (thoại và video) thấy mã số thay cho tên người nhận. Cuộc gọi đến chuyển sang máy nhân viên cũng hiện đúng tên gợi nhớ và ảnh.'),
+          tr('Sửa chuột phải lúc đang bôi đen chữ không hiện menu, và Sao chép hỏng mà không báo. Giờ Sao chép chép đúng đoạn đang chọn (trong một hay nhiều tin), không chọn gì thì chép cả tin, xong báo "Đã sao chép" hoặc "Không sao chép được".'),
+          tr('Sửa cảm xúc thả qua API hoặc AI agent bị đếm 2 lần trên Zalo, WhatsApp và Instagram. Messenger và Telegram Bot: cảm xúc mới thay cảm xúc cũ, không cộng dồn. Bấm lại cảm xúc đang có trên WhatsApp không còn làm lệch số đếm.'),
+          tr('Sửa node Google Sheets "Ghi thêm dòng mới" làm hỏng cả dòng khi tin của khách có dấu ngoặc kép hoặc xuống dòng (ví dụ địa chỉ nhiều dòng).'),
+          tr('Sửa cài và cập nhật ứng dụng trong Kho ứng dụng luôn báo "Không tải được từ GitHub: Redirect was cancelled".'),
+          tr('Sửa hộp thoại Đồng bộ tin nhắn từ điện thoại (Zalo) dài quá màn hình, che mất nút Đóng và Đồng bộ lại: phần giữa giờ cuộn được.'),
+          tr('Sửa bản tiếng Anh của Kho mẫu workflow dịch sai vài chữ (nút cài mẫu hiện thành "Settings").'),
+        ],
+      },
+      {
+        category: 'security',
+        items: [
+          tr('Kết nối AI Agent (MCP) tắt sẵn. Khi bật, Deplao chỉ nhận kết nối từ chính máy bạn (máy khác trong mạng nội bộ phải bật riêng) và chặn yêu cầu từ trang web lạ hay qua tunnel. Mỗi agent một token riêng, chỉ thấy tài khoản và công cụ bạn chọn.'),
+          tr('Tin nhắn của khách được đánh dấu là dữ liệu không tin cậy, để AI không làm theo lệnh giấu trong tin. AI chỉ gửi vào hội thoại đã có, không xoá hay thu hồi tin, không gọi Zalo; chiến dịch AI tạo luôn ở dạng nháp. Nhật ký chỉ ghi AI đã gọi công cụ nào, không lưu nội dung tin nhắn.'),
+          tr('Điều khoản và Chính sách bảo mật trong app có thêm phần Kết nối AI Agent (MCP): agent đọc gì, dữ liệu đi tới nhà cung cấp AI bạn chọn, Deplao không gửi gì về máy chủ của mình.'),
+        ],
+      },
+    ],
+  },
+  {
+    version: '26.12.4',
+    date: '12/2026',
+    type: 'minor',
+    highlights: [
+      tr('📞 Gọi Zalo chạy ổn trên bản cài đặt: cuộc gọi không còn tắt ngay khi bắt đầu và báo nhầm micro đang bị ứng dụng khác dùng.'),
+      tr('🎙 Ghi âm cuộc gọi Zalo: bấm Ghi âm ngay trong cuộc gọi hoặc bật tự động ghi âm, nghe lại ngay trong hội thoại.'),
+      tr('👥 Nhân viên gọi và nghe máy Zalo: dùng phiên Zalo trên máy Boss, Boss chọn ai được đổ chuông và ai được gọi đi.'),
+      tr('🔔 Nhạc chuông và thông báo như Zalo: 11 giai điệu cổ điển hoặc nhạc của bạn, cuộc gọi đến hiện ở góc màn hình với Nghe máy và Từ chối.'),
+    ],
+    changes: [
+      {
+        category: 'new',
+        items: [
+          tr('Ghi âm cuộc gọi Zalo thoại và video: bấm Ghi âm trong cửa sổ cuộc gọi, bấm Dừng ghi âm khi xong. Bản ghi có tiếng cả hai bên, hiện thành thẻ trong hội thoại để nghe lại, tải về, mở thư mục hoặc xoá; khách không nhận được thẻ này.'),
+          tr('Tự động ghi âm mọi cuộc gọi Zalo (mặc định tắt). Có thể gửi tin báo cho khách khi bắt đầu ghi, nội dung tin tự soạn được.'),
+          tr('Trang Cài đặt → Cuộc gọi: ghi âm, nhạc chuông, thông báo cuộc gọi đến và quyền gọi của nhân viên nằm cùng một chỗ.'),
+          tr('Chọn nhạc chuông cuộc gọi đến: 11 giai điệu cổ điển (mặc định Ode to Joy của Beethoven) hoặc tệp nhạc của bạn đến 20 MB, có nút Nghe thử.'),
+          tr('Cuộc gọi Zalo đến hiện ở góc màn hình như Zalo, bấm Nghe máy hoặc Từ chối ngay tại đó. Mặc định bật, tắt đi để dùng cửa sổ cuộc gọi đầy đủ.'),
+          tr('Nhân viên gọi và nghe máy Zalo qua phiên Zalo trên máy Boss, micro và loa dùng ngay trên máy nhân viên. Mặc định nhân viên được gọi đi, cuộc gọi đến chỉ đổ chuông trên máy Boss.'),
+          tr('Boss chọn nơi đổ chuông cuộc gọi đến: máy Boss, mọi nhân viên hoặc chỉ nhân viên được chọn; tắt được quyền gọi đi của nhân viên.'),
+        ],
+      },
+      {
+        category: 'improved',
+        items: [
+          tr('Micro bận trong giây lát thì cuộc gọi Zalo tự thử lại thay vì tắt ngay. Vẫn không mở được thì báo đúng lý do: chưa cho phép micro, không tìm thấy micro, micro đang bận hoặc không khởi động được âm thanh.'),
+          tr('Nút Mở thư mục trên tin gửi file và trong cửa sổ xem ảnh: mở đúng thư mục chứa file trên máy. Máy nhân viên tự tải file về trước khi mở.'),
+          tr('Tab Ảnh/Video và File trong khung thông tin hội thoại: nhãn loại file có màu (PDF đỏ, Word xanh dương, Excel xanh lá...), ảnh hoặc video không xem trước được vẫn hiện nhãn thay vì ô trống; file Messenger cũng có nút Mở thư mục.'),
+        ],
+      },
+      {
+        category: 'fixed',
+        items: [
+          tr('Sửa cuộc gọi Zalo trên bản cài đặt 26.12.3 tắt ngay khi bắt đầu và báo nhầm "Micro đang bị ứng dụng khác dùng" dù không ứng dụng nào giữ micro.'),
+        ],
+      },
+      {
+        category: 'security',
+        items: [
+          tr('Ghi âm cuộc gọi mặc định tắt. Bản ghi lưu trên máy giữ kết nối Zalo, không gửi lên Zalo; đã bật sao lưu đám mây thì bản ghi được sao lưu cùng ảnh và file. Xoá thẻ ghi âm là xoá luôn tệp trên máy.'),
+          tr('Nhân viên chỉ gọi và nghe máy với tài khoản Zalo đã được phân quyền và có quyền Chat. API, plugin và workflow vẫn không gọi được.'),
+        ],
+      },
+    ],
+  },
+  {
+    version: '26.12.3',
+    date: '12/2026',
+    type: 'minor',
+    highlights: [
+      tr('📞 Gọi Zalo ngay trong Deplao: gọi thoại và gọi video 1-1 từ đầu hội thoại, cuộc gọi đến đổ chuông trong cửa sổ riêng.'),
+      tr('📝 Ghi chú nhanh hơn: ghi chú mới nhất nằm trên cùng, Thêm vào ghi chú hội thoại mở ngay hộp soạn có sẵn chữ và ảnh của tin.'),
+      tr('📋 Sao chép nhiều tin gọn gàng: chỉ còn nội dung, mỗi tin một dòng, không dính tên người gửi.'),
+      tr('🧩 Khung bên phải không tự đóng: Tích hợp nhanh, Trợ lý AI và khung ứng dụng vẫn mở khi bạn bấm vào khung chat.'),
+    ],
+    changes: [
+      {
+        category: 'new',
+        items: [
+          tr('Gọi thoại Zalo 1-1: bấm nút điện thoại ở đầu hội thoại Zalo cá nhân. Cuộc gọi mở trong cửa sổ riêng, có chuông chờ, tắt hoặc bật micro, đếm giờ khi đang nói; kết thúc thì hiện thời lượng cuộc gọi.'),
+          tr('Gọi video Zalo 1-1: bấm nút máy quay ở đầu hội thoại. Hình bên kia đầy cửa sổ, camera của bạn ở góc nhỏ, bật tắt camera ngay khi đang gọi; có báo khi bên kia tắt camera hoặc micro.'),
+          tr('Cuộc gọi Zalo đến (thoại hoặc video) đổ chuông trong cửa sổ nổi trên cùng, ghi rõ gọi tới tài khoản nào, có Nghe máy và Từ chối; cuộc gọi video nghe được bằng Chỉ thoại. Đã nghe trên điện thoại thì Deplao thôi đổ chuông.'),
+          tr('Tin cuộc gọi Zalo trong hội thoại 1-1 (cuộc gọi nhỡ, cuộc gọi đã kết thúc) có nút Gọi lại, gọi đúng kiểu thoại hoặc video như cuộc gọi đó.'),
+        ],
+      },
+      {
+        category: 'improved',
+        items: [
+          tr('Ghi chú hội thoại xếp mới nhất lên trên cùng, ngày gần nhất trước: mở khung là thấy ngay ghi chú vừa viết.'),
+          tr('Thêm vào ghi chú hội thoại (chuột phải vào tin hoặc chọn nhiều tin) mở ngay hộp Ghi chú mới có sẵn chữ và ảnh của tin: viết thêm rồi Lưu là xong.'),
+          tr('Tích hợp nhanh, Trợ lý AI và khung ứng dụng không còn tự đóng khi bấm vào khung chat: chọn tin, sao chép rồi dán sang khung vẫn mở. Đóng bằng nút ✕ hoặc bấm lại nút đã mở khung.'),
+        ],
+      },
+      {
+        category: 'fixed',
+        items: [
+          tr('Sửa chọn nhiều tin rồi sao chép bị dính tên người gửi: nay chỉ còn nội dung, mỗi tin một dòng, không kèm giờ gửi hay phần trích dẫn.'),
+        ],
+      },
+      {
+        category: 'security',
+        items: [
+          tr('Cuộc gọi Zalo chỉ gọi và nghe trên máy đang giữ kết nối Zalo, không mở cho chế độ nhân viên, API, plugin hay workflow. Âm thanh và hình được mã hoá, đi thẳng tới máy chủ cuộc gọi của Zalo, không qua máy chủ Deplao.'),
+          tr('Deplao chỉ mở micro và camera trong lúc gọi, tắt ngay khi cuộc gọi kết thúc.'),
+        ],
+      },
+    ],
+  },
+  {
     version: '26.12.2',
     date: '12/2026',
     type: 'major',
@@ -2278,7 +2531,6 @@ export default function ChangelogSettings() {
     <SettingsPage
       title={tr('Log phiên bản')}
       description={tr('Phiên bản hiện tại: v{{version}} · {{date}}', { version: CHANGELOG[0]?.version, date: CHANGELOG[0]?.date })}
-      width="wide"
       actions={(
         <>
           <Button variant="ghost" size="sm" onClick={expandAll}>{tr('Mở rộng tất cả')}</Button>

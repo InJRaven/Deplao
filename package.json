@@ -1,6 +1,6 @@
 {
   "name": "Deplao",
-  "version": "26.12.5",
+  "version": "26.12.6",
   "description": "Phần mềm desktop quản lý Zalo, Facebook & Telegram cá nhân Đa tài khoản tích hợp CRM, ERP, POS, Workflow và AI Assistant giúp đội nhóm bán hàng, chăm sóc khách hàng và marketing trên Zalo vận hành tập trung trong một ứng dụng duy nhất.",
   "main": "dist-electron/electron/bootstrap.js",
   "scripts": {
@@ -16,8 +16,9 @@
   },
   "author": "babyvibe <babyvibe@users.noreply.github.com>",
   "homepage": "https://deplaoapp.com",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
     "@ngrok/ngrok": "^1.7.0",
     "axios": "^1.7.8",
     "axios-cookiejar-support": "^5.0.3",
@@ -33,6 +34,7 @@
     "googleapis": "^171.4.0",
     "https-proxy-agent": "^9.0.0",
     "image-size": "^2.0.2",
+    "jsonc-parser": "^3.3.1",
     "jsonwebtoken": "^9.0.3",
     "localtunnel": "^2.0.2",
     "lottie-web": "^5.13.0",
@@ -55,12 +57,15 @@
     "tailwind-merge": "^3.7.0",
     "telegram": "^2.26.22",
     "tough-cookie": "^5.0.0",
+    "unpdf": "3.1.0",
     "uuid": "^13.0.0",
     "xlsx": "^0.18.5",
     "xz-decompress": "^0.2.3",
-    "zca-js": "^2.4.0"
+    "zca-js": "^2.4.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
     "@types/bcryptjs": "^2.4.6",
     "@types/better-sqlite3": "^7.6.13",
     "@types/jest": "^29.5.14",
@@ -128,11 +133,46 @@
         ]
       },
       {
+        "from": "resources/mcp/",
+        "to": "mcp/",
+        "filter": [
+          "deplao-mcp.cjs"
+        ]
+      },
+      {
         "from": "node_modules/@ngrok/ngrok/",
         "to": "node_modules/@ngrok/ngrok/",
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "LICENSE",
+        "to": "licenses/LICENSE.txt"
+      },
+      {
+        "from": "TRADEMARKS.md",
+        "to": "licenses/TRADEMARKS.md"
+      },
+      {
+        "from": "THIRD_PARTY_NOTICES.md",
+        "to": "licenses/THIRD_PARTY_NOTICES.md"
+      },
+      {
+        "from": "src/services/zalo/calls/NOTICE",
+        "to": "licenses/zalo-calls-NOTICE.txt"
+      },
+      {
+        "from": "src/bridge-e2ee/LICENSE",
+        "to": "licenses/AGPL-3.0.txt"
+      },
+      {
+        "from": "src/bridge-whatsapp/NOTICE",
+        "to": "licenses/whatsapp-bridge-NOTICE.txt"
+      },
+      {
+        "from": "src/bridge-core/LICENSE",
+        "to": "licenses/bridge-core-LICENSE.txt"
       }
     ],
     "directories": {
@@ -158,9 +198,13 @@
       "dist-electron/src/services/database/read/**",
       "dist-electron/src/services/database/checkpoint/**",
       "dist-electron/src/services/telegram/crypto/**",
-      "node_modules/@cryptography/aes/**"
+      "dist-electron/src/services/zalo/calls/media/**",
+      "dist-electron/src/services/file/documentText/**",
+      "node_modules/unpdf/**",
+      "node_modules/xlsx/**"
     ],
     "afterPack": "./scripts/after-pack.js",
+    "afterSign": "./scripts/after-pack.js",
     "win": {
       "target": [
         {
@@ -195,25 +239,18 @@
     },
     "mac": {
       "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        }
+        "dmg",
+        "zip"
       ],
       "icon": "resources/icons/icon.icns",
       "category": "public.app-category.social-networking",
+      "identity": "-",
       "hardenedRuntime": false,
-      "gatekeeperAssess": false
+      "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Deplao uses the microphone for Zalo voice and video calls.",
+        "NSCameraUsageDescription": "Deplao uses the camera for Zalo video calls."
+      }
     },
     "dmg": {
       "title": "Deplao"

@@ -11,7 +11,7 @@ import PageLoading from '../common/PageLoading';
 import { MessengerLogo, ZaloIcon, TelegramIcon, ChannelLogo } from '../common/avatars/ChannelBadge';
 import type { Channel } from '../../../configs/channels/channelConfig';
 import { normalizeChannel, getChannelLabel, getAvailableChannels } from '../../../configs/channels/channelConfig';
-import { ChatIcon, HomeIcon, LightningIcon, PackageIcon, PlayIcon, SearchIcon, SmartphoneIcon, TagIcon, UsersIcon } from '@/components/common/icons';
+import { AlertIcon, ChatIcon, HomeIcon, LightningIcon, PackageIcon, PlayIcon, SearchIcon, SmartphoneIcon, TagIcon, UsersIcon } from '@/components/common/icons';
 import { CHANNEL } from '@/lib/channels/channelHelper';
 import { tr, appLocale } from '../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
@@ -133,8 +133,15 @@ function PageFilterButton({
   );
 }
 
+/**
+ * Accounts that can take a copy of a workflow of `channel`. A copy keeps the channel and the steps of its source, and events of
+ * another channel never run it: only accounts of the same channel are offered (the main process refuses the others too).
+ */
+const cloneTargets = (accounts: PageAccount[], channel: Channel, sourceIds: string[]): PageAccount[] =>
+  accounts.filter(a => normalizeWorkflowChannel(a.channel) === channel && !sourceIds.includes(a.zalo_id));
+
 // ── Clone-to-page modal ───────────────────────────────────────────────────────
-function CloneModal({ workflow, accounts, onClose, onDone }: {
+export function CloneModal({ workflow, accounts, onClose, onDone }: {
   workflow: any;
   accounts: PageAccount[];
   onClose: () => void;
@@ -145,7 +152,8 @@ function CloneModal({ workflow, accounts, onClose, onDone }: {
   const [loading, setLoading] = useState(false);
 
   const sourceIds: string[] = Array.isArray(workflow.pageIds) ? workflow.pageIds : (workflow.pageId ? [workflow.pageId] : []);
-  const available = accounts.filter(a => !sourceIds.includes(a.zalo_id));
+  const channel = normalizeWorkflowChannel(workflow.channel);
+  const available = cloneTargets(accounts, channel, sourceIds);
 
   const handleClone = async () => {
     if (!targetId) return;
@@ -175,12 +183,12 @@ function CloneModal({ workflow, accounts, onClose, onDone }: {
       </DialogHeader>
       <DialogBody className="space-y-4">
         <p className="text-muted-foreground text-xs leading-relaxed">
-          {tr('Chọn tài khoản đích để sao chép workflow. Tất cả nodes, edges và cấu hình sẽ được copy - chỉ tài khoản áp dụng thay đổi.')}
+          {tr('Chọn tài khoản {{channel}} nhận bản sao. Các bước và cấu hình giữ nguyên, bản sao ở trạng thái tắt cho tới khi bạn bật.', { channel: getChannelLabel(channel) })}
         </p>
         {available.length === 0 ? (
           <div className="bg-card border border-border rounded-xl px-4 py-5 text-center">
-            <p className="text-muted-foreground text-xs">{tr('Không có tài khoản nào khác để nhân bản vào.')}</p>
-            <p className="text-muted-foreground text-11 mt-1">{tr('Đăng nhập thêm tài khoản Zalo để dùng tính năng này.')}</p>
+            <p className="text-muted-foreground text-xs">{tr('Không có tài khoản {{channel}} nào khác để nhân bản vào.', { channel: getChannelLabel(channel) })}</p>
+            <p className="text-muted-foreground text-11 mt-1">{tr('Đăng nhập thêm tài khoản để dùng tính năng này.')}</p>
           </div>
         ) : (
           <AccountSelect
@@ -202,7 +210,7 @@ function CloneModal({ workflow, accounts, onClose, onDone }: {
 }
 
 // ── Clone-ALL modal ───────────────────────────────────────────────────────────
-function CloneAllModal({ sourceZaloId, accounts, onClose, onDone }: {
+export function CloneAllModal({ sourceZaloId, accounts, onClose, onDone }: {
   sourceZaloId: string;
   accounts: PageAccount[];
   onClose: () => void;
@@ -212,7 +220,8 @@ function CloneAllModal({ sourceZaloId, accounts, onClose, onDone }: {
   const [targetId, setTargetId] = useState('');
   const [loading, setLoading] = useState(false);
   const sourceAcc = accounts.find(a => a.zalo_id === sourceZaloId);
-  const available = accounts.filter(a => a.zalo_id !== sourceZaloId);
+  const channel = normalizeWorkflowChannel(sourceAcc?.channel);
+  const available = cloneTargets(accounts, channel, [sourceZaloId]);
 
   const handleCloneAll = async () => {
     if (!targetId) return;
@@ -247,12 +256,12 @@ function CloneAllModal({ sourceZaloId, accounts, onClose, onDone }: {
       <DialogBody className="space-y-4">
         <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3">
           <p className="text-amber-300 text-xs leading-relaxed">
-            {tr('⚠ Tất cả workflows của tài khoản nguồn sẽ được sao chép sang tài khoản đích. Các workflows đã tồn tại ở tài khoản đích sẽ không bị thay thế.')}
+            <AlertIcon className="size-3 inline-block align-[-0.125em] mr-1" />{tr('Mọi workflow của tài khoản nguồn được sao chép sang tài khoản đích, workflow đang có ở đó không bị thay thế. Bản sao ở trạng thái tắt cho tới khi bạn bật.')}
           </p>
         </div>
         {available.length === 0 ? (
           <div className="bg-card border border-border rounded-xl px-4 py-5 text-center">
-            <p className="text-muted-foreground text-xs">{tr('Không có tài khoản nào khác để nhân bản vào.')}</p>
+            <p className="text-muted-foreground text-xs">{tr('Không có tài khoản {{channel}} nào khác để nhân bản vào.', { channel: getChannelLabel(channel) })}</p>
           </div>
         ) : (
           <div className="space-y-2">
@@ -802,7 +811,7 @@ export default function WorkflowList({ onEdit, onOpenStore }: Props) {
                 <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>
                 </svg>
-                {tr('Kho mẫu 🔥')}
+                {tr('Kho mẫu')}
               </button>
             )}
             <button

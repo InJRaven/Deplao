@@ -8,8 +8,9 @@
 import React from 'react';
 import { groupRankLabel, peerColorIndex, telegramRankLabel } from '@/lib/chat/messages/peerStyle';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
-import { BubbleTime, formatBubbleTime, formatFullDateTime, inlineTimeSpacerClass, MessageStatusContext, MessageTimeElsewhereContext, MessageTtlChannelContext, MessageTtlContext, StatusTicks, TtlMark } from '../../messages/MessageTime';
+import { AgentMark, BubbleTime, formatBubbleTime, formatFullDateTime, inlineTimeSpacerClass, MessageStatusContext, MessageTimeElsewhereContext, MessageTtlChannelContext, MessageTtlContext, StatusTicks, TtlMark } from '../../messages/MessageTime';
 import { outgoingMessageStatus } from '@/lib/chat/messages/messageStatus';
+import { MESSAGE_ROW_SELECTOR, messageListSelectionText } from '@/lib/chat/messages/messageSelectionCopy';
 import SharedMessageContent from '../../messages/SharedMessageContent';
 import FacebookTemplateCard, { FacebookEmptyMessage } from '../../facebook/FacebookTemplateCard';
 import ZaloOaCard from '../../zalo/messages/ZaloOaCard';
@@ -19,6 +20,7 @@ import { BankCardBubble } from '../../messages/MessageBubbles';
 import { WaMediaTemplateExtras } from '../../whatsapp/WaMessageBubble';
 import { getTelegramPostMeta } from '@/lib/media/mediaResolver';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
+import { scalePx } from '@/lib/app/uiScale';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
 import { formatDaySeparator } from '@/lib/chat/messages/messageParser';
 import PollBubble from '../../polls/PollBubble';
@@ -33,9 +35,11 @@ import { pickTelegramPostStats, TELEGRAM_POST_MAX_WIDTH, TELEGRAM_POST_WIDTH, Te
 import { getRichMessageBlocks } from '../../telegram/messages/TelegramRichMessageBody';
 import { classifyMessage } from './messageKind';
 import { renderSystemNoticeRow } from './SystemNoticeRow';
+import { CallRecordingRow, isCallRecordingMessage } from './CallRecordingRow';
 import { renderRecalledRow } from './RecalledRow';
 import { SenderAvatar } from './SenderAvatar';
 import { HandledByEmployeeAvatar } from './HandledByEmployeeAvatar';
+import { MessageAgentProvider } from './MessageAgentProvider';
 import { QuotePreview } from './QuotePreview';
 import { VideoMessageBody } from './VideoMessageBody';
 import { TextMessageBody } from './TextMessageBody';
@@ -118,11 +122,21 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
   // Older Telegram history rows accidentally stored pin events as
   // `deleted`. They have sender_id=system and must stay an emote-like
   // centered notice, not fall through to a user message bubble.
-  const isTelegramPinnedNotice = msg.channel === 'telegram_user'
+  const isTelegramPinnedNotice = isTelegramCh(msg.channel)
     && String(msg.sender_id || '') === 'system'
     && /tin nhắn\s+đã được ghim/i.test(String(msg.content || ''));
   if (msg.msg_type === 'system' || isTelegramPinnedNotice) {
     return renderSystemNoticeRow(ctx, { msg, idx, daySeparator, isTelegramPinnedNotice });
+  }
+
+  // Local call recording (never sent to Zalo): a system-style card with playback, download and delete.
+  if (isCallRecordingMessage(msg)) {
+    return (
+      <React.Fragment key={msg.msg_id}>
+        {daySeparator}
+        <CallRecordingRow msg={msg} />
+      </React.Fragment>
+    );
   }
 
   // ── Ship Nhanh order card: its own row (no bubble, no message menu, not part of multi-select) ──
@@ -316,17 +330,23 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
             if (isSelecting) { e.preventDefault(); return; } // Suppress context menu in selection mode
             if (isEcardMsg) return;
             if (isGroupedStickerFirst) return; // Each sticker in the group handles its own context menu
-            // If the user is selecting text → let the browser handle it (natural copy)
-            const sel = window.getSelection();
-            if (sel && sel.toString().length > 0) return;
             e.preventDefault();
+            // Selected text: Sao chép of this menu copies it (the app shows no browser menu, so the selection is copied here)
+            const row = (e.currentTarget as HTMLElement).closest(MESSAGE_ROW_SELECTOR) || e.currentTarget;
+            const selectionText = messageListSelectionText(row) || undefined;
             // Album: a photo that is right-clicked (Copy image / Save to computer / star applies to that exact photo, like Zalo)
             const albumTile = (e.target as HTMLElement)?.closest?.('[data-album-msg-id]') as HTMLElement | null;
             const albumMsgId = albumTile?.dataset.albumMsgId;
             const mediaMsg = albumMsgId
               ? (groupedFirstMsgs[msg.msg_id] || []).find((m: any) => String(m.msg_id) === albumMsgId)
               : undefined;
-            setContextMenu({ x: e.clientX, y: e.clientY, msg, mediaMsg, isSent, isGroupAdmin });
+            // The picture under the pointer (not an avatar, not an emoji in the text): Copy hình ảnh falls back to what the chat
+            // shows when the file and the link cannot be read (employee machine, WhatsApp photo)
+            const shown = ((e.target as HTMLElement)?.closest?.('img') || albumTile?.querySelector('img')) as HTMLImageElement | null;
+            const imageSrc = shown && !shown.closest('.pv-avatar') && shown.getBoundingClientRect().width >= scalePx(48)
+              ? shown.currentSrc || shown.src || undefined
+              : undefined;
+            setContextMenu({ x: e.clientX, y: e.clientY, msg, mediaMsg, isSent, isGroupAdmin, selectionText, imageSrc });
           }}
         >
           {!isSent && !isEcardMsg && (
@@ -343,7 +363,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
             style={telegramPostMeta ? { maxWidth: TELEGRAM_POST_MAX_WIDTH } : undefined}>
             {/* Sender name in a group for messages without a frame (stickers…); messages with a frame: inside the bubble (nameInBubble) */}
             {showGroupName && !nameInBubble && (
-              <p className="flex items-center gap-2 mb-0.5 px-1 min-w-0 max-w-full">
+              <p className="flex items-center gap-2 mb-0.5 px-1 min-w-0 max-w-full select-none">
                 <span className={`chat-peer-${senderPeer ?? 5} chat-peer-name pv-name truncate text-xs font-semibold`}>{displayName}</span>
                 {senderRank && <span className="chat-rank shrink-0 rounded-full px-1.5 py-px text-10 leading-4">{senderRank}</span>}
               </p>
@@ -353,6 +373,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
               <TelegramForwardHeader name={forwardName} sourceId={telegramForward.fromId} avatarUrl={forwardAvatar}
                 postAuthor={telegramForward.postAuthor} className="mb-0.5 px-1" />
             )}
+            <MessageAgentProvider msg={msg} isSent={isSent} accountId={activeAccountId || ''}>
             <MessageTtlContext.Provider value={Number((msg as any).ttl) || 0}>
             <MessageTtlChannelContext.Provider value={String(msg.channel || '')}>
             <MessageStatusContext.Provider value={outgoingStatus}>
@@ -370,7 +391,8 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
             {/* Sender name (colored by sender, click to open the profile) + role at the right corner, top of the bubble. Frame around a photo /
                 file (nameShell): the name does not stretch the frame (w-0 min-w-full), it is as wide as the photo, like Telegram */}
             {nameInBubble && (
-              <div className={`flex items-center gap-2 min-w-0 ${bubbleShell ? `px-2.5 pt-1.5${quoteShell ? '' : ' pb-1.5'}` : 'mb-0.5'}${nameShell ? ' w-0 min-w-full' : ''}`}>
+              // select-none: names are not part of the text copied from the messages (like the avatar, the time, the reactions)
+              <div className={`flex items-center gap-2 min-w-0 select-none ${bubbleShell ? `px-2.5 pt-1.5${quoteShell ? '' : ' pb-1.5'}` : 'mb-0.5'}${nameShell ? ' w-0 min-w-full' : ''}`}>
                 <button
                   type="button"
                   className={`chat-peer-${senderPeer ?? 5} chat-peer-name pv-name min-w-0 truncate text-left text-13 font-semibold leading-5 hover:underline`}
@@ -501,6 +523,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
             {!telegramPostMeta && (inlineTime || timeOnReactionRow) ? (
               <span className="absolute bottom-1.5 right-2.5 inline-flex items-center gap-0.5 text-11 leading-none text-subtle-foreground select-none cursor-default"
                 title={formatFullDateTime(msg.timestamp)}>
+                <AgentMark />
                 <TtlMark ttl={(msg as any).ttl} sentAt={msg.timestamp} />
                 {formatBubbleTime(msg.timestamp)}
                 <StatusTicks status={outgoingStatus} />
@@ -518,6 +541,7 @@ export function renderMessageRow(ctx: MessageRowContext, msg: any, idx: number):
           </MessageStatusContext.Provider>
           </MessageTtlChannelContext.Provider>
           </MessageTtlContext.Provider>
+          </MessageAgentProvider>
 
 
           {/* Reactions per channel (MessageReactions): Zalo and Telegram: the button at the outermost bottom-right corner, right after the

@@ -34,12 +34,16 @@ import { BellIcon, ChartIcon, EditIcon, ImageIcon, LinkIcon, SendIcon, UserCheck
 import { groupAdminRole, groupOwnerRole } from '../../../shared/chat/groupMemberRoles';
 import { zaloReactionIconToEmoji } from '../../../shared/zalo/zaloReactions';
 import { replyStateForIncoming } from '../../../shared/chat/replyState';
+import { formatLastOutgoing } from '../../../shared/chat/lastOutgoing';
 import { zinstantPreviewText } from '../../../shared/zalo/zaloZinstant';
+import { stripPreviewEmoji } from '@/lib/chat/messages/previewEmoji';
+import { useMessageTranscriptStore } from '@/store/chat/messageTranscriptStore';
 import { botDisconnectMessage } from '../../../shared/telegram/telegramBotStatus';
 import { tr } from '../../../shared/i18n';
 import { accountProfileChanges } from '@/lib/accounts/accountProfileEvent';
 import { bumpAccountOnMessage } from '@/lib/accounts/bumpAccountOnMessage';
 import { useChatFolderStore } from '@/store/chat/chatFolderStore';
+import { applyDraftChanged } from '@/lib/chat/composer/externalDraft';
 
 // ─── Contact fetch cache (7 days) ────────────────────────────────────────────
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -935,7 +939,7 @@ export function useZaloEvents() {
         if (notifSettings.desktopEnabled && notifAllowed) {
           const accName = getAccountDisplayName(zaloId);
           showDesktopNotification(
-            tr('[{{accName}}] 🤝 Lời mời kết bạn', { accName }),
+            tr('[{{accName}}] Lời mời kết bạn', { accName }),
             `${displayName}${msg ? `: "${msg}"` : tr(' muốn kết bạn với bạn')}`,
             avatar || undefined,
             { zaloId, threadId: '__friend_requests__', threadType: 0 }
@@ -993,7 +997,7 @@ export function useZaloEvents() {
       if (notifForAccount.desktopEnabled) {
         const accName = getAccountDisplayName(zaloId);
         showDesktopNotification(
-          tr('[{{accName}}] ✅ Đã chấp nhận kết bạn', { accName }),
+          tr('[{{accName}}] Đã chấp nhận kết bạn', { accName }),
           tr('{{displayName}} đã chấp nhận lời mời kết bạn của bạn', { displayName }),
           avatar || undefined,
           { zaloId, threadId: userId, threadType: 0 }
@@ -1440,7 +1444,7 @@ export function useZaloEvents() {
       if (!catchUp) console.log(`[useZaloEvents] event:message zaloId=${zaloId} threadId=${threadId} isSelf=${isSelf} msgType=${rawMsgType} channel=${msgChannel} lastMsg="${lastMsgPreview}" contactExists=${!!existingContact} currentLastMsg="${existingContact?.last_message || ''}"`);
       // Replied / not replied: real, latest messages only (shared/chat/replyState). Catch-up of old messages, system notices do not change it
       const replyState = replyStateForIncoming(
-        { msgType: rawMsgType, timestamp, isSelf, silent: isSilent },
+        { msgType: rawMsgType, timestamp, isSelf, silent: isSilent, content: contentRaw },
         existingContact?.last_message_time,
       );
       updateContact(zaloId, {
@@ -1451,6 +1455,11 @@ export function useZaloEvents() {
           ...(alias ? { alias } : {}),
         }),
         ...(replyState !== undefined ? { is_replied: replyState } : {}),
+        ...(replyState === 1 && message.data?.msgId
+          ? { last_outgoing: formatLastOutgoing(timestamp, String(message.data.msgId)) }
+          : replyState === 0
+            ? { last_outgoing: null }
+            : {}),
         contact_type: isGroup ? 'group' : 'user',
         channel: msgChannel as any,
         last_message: lastMsgPreview,
@@ -1562,7 +1571,8 @@ export function useZaloEvents() {
               const contactName = nameOverride || ctact?.alias || ctact?.display_name || alias || realName || threadId;
               const contactAvatar = avatarOverride || ctact?.avatar_url || undefined;
               const fullPreview = buildMessagePreview(contentRaw, rawMsgType, isImage, content);
-              const msgPreview = fullPreview.slice(0, 120);
+              // The OS popup takes plain text only: no kind mark (the in-app card above draws it as an icon)
+              const msgPreview = stripPreviewEmoji(fullPreview).slice(0, 120);
               if (showToast) {
                 // Group sender: the nickname you gave them, the name in the message, the name in the member list
                 const memberName = isGroup
@@ -1831,6 +1841,38 @@ export function useZaloEvents() {
         store.patchMessage(String(zaloId), String(threadId), String(item.msgId), patch as any);
       }
     });
+    // ─── Local call recording message saved on the machine holding the call (Boss) ─────
+    const unsubCallRecording = afterCatchUp.on('event:callRecording', (data: any) => {
+      const { zaloId, threadId, message } = data || {};
+      if (!zaloId || !threadId || !message) return;
+      useChatStore.getState().addMessage(String(zaloId), String(threadId), {
+        ...message,
+        msg_id: String(message.msg_id),
+        owner_zalo_id: String(zaloId),
+        thread_id: String(threadId),
+        thread_type: Number(message.thread_type) || 0,
+        channel: 'zalo',
+        timestamp: Number(message.timestamp) || Date.now(),
+        is_sent: 0,
+        status: 'received',
+      } as any);
+      useChatStore.getState().updateContact(String(zaloId), {
+        contact_id: String(threadId),
+        last_message: tr('🎙 Ghi âm cuộc gọi'),
+        last_message_time: Number(message.timestamp) || Date.now(),
+      });
+    });
+
+    // ─── Zalo call events relayed from the Boss (the employee main process handles them; renderer listener only) ───
+    const unsubZaloCallRelay = afterCatchUp.on('event:zaloCall', () => { /* handled by the employee main ZaloCallService */ });
+
+    // ─── AI transcript saved / failed (voice messages and call recordings) ─────
+    const unsubTranscript = afterCatchUp.on('event:messageTranscript', (data: any) => {
+      const { zaloId, msgId, transcript } = data || {};
+      if (!zaloId || !msgId || !transcript) return;
+      useMessageTranscriptStore.getState().apply(String(zaloId), String(msgId), transcript);
+    });
+
     // Conversation preview changes after editing an old message (previously it kept "chưa được hỗ trợ" (not supported) until a new message arrived)
     const unsubContactPreview = afterCatchUp.on('event:contactPreview', (data: any) => {
       const { zaloId, contactId, lastMessage } = data || {};
@@ -2143,7 +2185,7 @@ export function useZaloEvents() {
       updateAccountStatus(zaloId, false, false);
       updateListenerActive(zaloId, false);
       const reasonText = reason === 'max_retries' ? tr('Không thể tự kết nối lại') : tr('Lỗi: {{reason}}', { reason });
-      showNotification(tr('⚠️ Tài khoản {{zaloId}} mất kết nối. {{reasonText}}. Vui lòng kết nối lại thủ công.', { zaloId, reasonText }), 'error');
+      showNotification(tr('Tài khoản {{zaloId}} mất kết nối. {{reasonText}}. Vui lòng kết nối lại thủ công.', { zaloId, reasonText }), 'error');
     });
 
     // ─── Typing events ────────────────────────────────────────────────────
@@ -2172,11 +2214,11 @@ export function useZaloEvents() {
     const unsubGroupInfoUpdate = afterCatchUp.on('event:groupInfoUpdate', (data: any) => {
       const { zaloId, groupId, name, avatar, data: rawData } = data;
       if (!zaloId || !groupId) return;
-      // Update contact display_name and avatar_url in chatStore
+      // Only what the event brings: a new name must not blank the picture, nor a new picture the name ('' = the picture was removed)
       updateContact(zaloId, {
         contact_id: groupId,
-        display_name: name || undefined,
-        avatar_url: avatar || undefined,
+        ...(name ? { display_name: name } : {}),
+        ...(typeof avatar === 'string' ? { avatar_url: avatar } : {}),
         contact_type: 'group',
       });
       // Build cached group info if raw data available
@@ -2505,6 +2547,9 @@ export function useZaloEvents() {
       unsubUndo();
       unsubMessageEdited();
       unsubMessagesRepaired();
+      unsubCallRecording();
+      unsubTranscript();
+      unsubZaloCallRelay();
       unsubContactPreview();
       unsubMessagesDeleted();
       unsubUserPresence();
@@ -2618,6 +2663,10 @@ export function useZaloEvents() {
         useChatStore.getState().updateContact(zaloId, { contact_id: contactId, alias });
       }
     }));
+    // A draft written from outside the renderer (public API saveDraft / deleteDraft, MCP draft_reply): mirrored into the store and shown
+    // in the open composer (lib/chat/composer/externalDraft). Main never sends the composer's own saves, and drafts stay on this machine
+    // (Boss-only channel: not relayed to employees).
+    unsubs.push(ipc.on('db:draftChanged', applyDraftChanged));
     // A contact profile edited on another machine (REST update-profile call) → name / photo / phone of the existing conversation
     // Also a batch ({ contacts: [...] }): Zalo names / pictures refreshed in the background (zaloProfileRefresh)
     unsubs.push(ipc.on('db:contactProfileUpdated', (data: any) => {

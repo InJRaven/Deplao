@@ -33,6 +33,8 @@ export const API_SCOPES = [
     { id: 'integrations:read', group: 'Tích hợp', label: tr('Xem tích hợp (không lộ credential)') },
     { id: 'integrations:execute', group: 'Tích hợp', label: tr('Gọi action của tích hợp (POS, vận chuyển...)') },
     { id: 'integrations:manage', group: 'Tích hợp', label: tr('Thêm, sửa credential, bật/tắt, xoá tích hợp') },
+    { id: 'shop:read', group: 'Bán hàng', label: tr('Tra giá, tồn kho, đơn hàng, tiền về (chỉ xem)') },
+    { id: 'shop:info', group: 'Bán hàng', label: tr('Đọc thông tin shop đã viết cho trợ lý AI (đổi trả, phí ship, cách xưng hô)') },
     { id: 'erp:read', group: 'ERP', label: tr('Xem công việc, dự án, lịch, ghi chú, nhân sự') },
     { id: 'erp:write', group: 'ERP', label: tr('Tạo/sửa công việc, dự án, lịch, ghi chú') },
     { id: 'ai:use', group: 'AI', label: tr('Chat với trợ lý AI, gợi ý trả lời') },
@@ -61,7 +63,7 @@ export function isApiScope(v: string): v is ApiScope {
 export const SCOPE_PRESETS: Record<string, { label: string; scopes: ApiScope[] }> = {
     readonly: {
         label: tr('Chỉ đọc'),
-        scopes: ['accounts:read', 'chat:read', 'contacts:read', 'crm:read', 'workflow:read', 'integrations:read', 'erp:read', 'media:read', 'analytics:read', 'events:subscribe'],
+        scopes: ['accounts:read', 'chat:read', 'contacts:read', 'crm:read', 'workflow:read', 'integrations:read', 'shop:read', 'erp:read', 'media:read', 'analytics:read', 'events:subscribe'],
     },
     chatbot: {
         label: 'Chat bot',
@@ -79,9 +81,12 @@ export const SCOPE_PRESETS: Record<string, { label: string; scopes: ApiScope[] }
 export type ErpRoleName = 'owner' | 'admin' | 'manager' | 'member' | 'guest';
 
 export interface Principal {
-    /** 'system' = internal Deplao call (reads the account list, anonymous for public routes). */
-    kind: 'apikey' | 'employee' | 'plugin' | 'system';
-    /** api_keys.id | employee_id | plugin id */
+    /**
+     * 'system' = internal Deplao call (reads the account list, anonymous for public routes).
+     * 'mcp' = an AI agent connected through the MCP server (src/services/mcp), one principal per connection.
+     */
+    kind: 'apikey' | 'employee' | 'plugin' | 'system' | 'mcp';
+    /** api_keys.id | employee_id | plugin id | mcp_connections.id */
     id: string;
     name: string;
     scopes: Set<ApiScope>;
@@ -96,6 +101,7 @@ export interface Principal {
 }
 
 export function principalLogId(p: Principal): string {
+    // API keys log their bare id; every other kind is prefixed ('plugin:<id>', 'employee:<id>', 'mcp:<id>').
     if (p.kind === 'apikey') return p.id;
     return `${p.kind}:${p.id}`;
 }
@@ -121,7 +127,9 @@ export const ERROR_CODES: Record<string, { status: number; description: string }
     FORBIDDEN_ACCOUNT: { status: 403, description: tr('Key không được cấp tài khoản này') },
     FORBIDDEN_IP: { status: 403, description: tr('IP gọi không nằm trong danh sách cho phép của key') },
     FORBIDDEN_ERP: { status: 403, description: tr('Vai trò ERP của key không đủ quyền') },
+    FORBIDDEN_GROUP: { status: 403, description: tr('Tài khoản không có quyền này trong nhóm Telegram (cần làm quản trị viên hoặc chủ nhóm)') },
     PATH_FORBIDDEN: { status: 403, description: tr('Đường dẫn file nằm ngoài thư mục được phép (media của Deplao, dữ liệu của ứng dụng)') },
+    CONVERSATION_HIDDEN: { status: 403, description: tr('Hội thoại ẩn bằng mã PIN trên Zalo: chỉ chặn AI Agent (MCP), key API không bị ảnh hưởng') },
     AI_SHARED_USE_DISABLED: { status: 403, description: tr('Trợ lý này dùng gói AI cá nhân trên máy Boss, chưa bật cho nhân viên và phần mềm ngoài') },
     NOT_FOUND: { status: 404, description: tr('Không tìm thấy endpoint hoặc dữ liệu') },
     METHOD_NOT_ALLOWED: { status: 405, description: 'Sai HTTP method' },
@@ -137,6 +145,7 @@ export const ERROR_CODES: Record<string, { status: number; description: string }
     UPSTREAM_ERROR: { status: 502, description: tr('Zalo/Facebook/Telegram hoặc handler nội bộ trả lỗi') },
     NOT_IMPLEMENTED: { status: 501, description: tr('Thiếu kênh IPC tương ứng') },
     API_DISABLED: { status: 503, description: tr('API đang tắt trong Cài đặt') },
+    MCP_DISABLED: { status: 503, description: tr('Kết nối AI Agent (MCP) đang tắt trong Cài đặt') },
     TIMEOUT: { status: 504, description: tr('Xử lý quá thời gian cho phép') },
     PLUGIN_ERROR: { status: 502, description: tr('Route/node của plugin trả lỗi') },
     PLUGIN_DISABLED: { status: 404, description: tr('Plugin chưa cài hoặc đang tắt') },
@@ -159,6 +168,8 @@ export interface Pagination {
     next_before?: number | null;
     /** Event polling: pass it as ?since= next time. */
     next_since?: number | null;
+    /** Lists paged by position (Telegram invite links, join requests, admin log): pass it as ?cursor= for the next page. */
+    next_cursor?: string | null;
 }
 
 /** The handler returns `{ data, pagination }` instead of bare data when pagination is needed. */

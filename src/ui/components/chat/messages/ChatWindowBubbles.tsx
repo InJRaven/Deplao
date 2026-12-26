@@ -8,9 +8,10 @@ import {useChatStore} from '@/store/chat/chatStore';
 import {useAccountStore} from '@/store/accounts/accountStore';
 import {useAppStore} from '@/store/app/appStore';
 import { rem } from '@/lib/app/uiScale';
+import { PlayIcon, StickerIcon } from '@/components/common/icons';
 import {useEmployeeStore} from '@/store/employee/employeeStore';
 import ipc, { buildZaloAuth } from '@/lib/ipc';
-import { getFileMetadata, getLocalMediaPath, getStatusDisplay, extractAttachments, getTelegramStickerMedia, getTelegramPostMeta, usesBridgeAttachments } from '@/lib/media/mediaResolver';
+import { getFileMetadata, getFirstAttachment, getLocalMediaPath, getStatusDisplay, extractAttachments, getTelegramStickerMedia, getTelegramPostMeta, usesBridgeAttachments } from '@/lib/media/mediaResolver';
 import { isFacebook, isInstagram, isTelegram, isTelegramUser, isNonZalo, isWhatsApp, isZalo } from '@/lib/channels/channelHelper';
 import DataAccessor from '@/lib/data/DataAccessor';
 import {appendUrlParam, toLocalMediaUrl, withCloudWaitHint} from '@/lib/media/localMedia';
@@ -52,6 +53,7 @@ import {isTransferring, useMessageMediaProgress} from '@/lib/media/mediaProgress
 import {MAX_ZALO_AUTO_REPAIR, resetZaloRepairAttempts, takeZaloRepairAttempt, zaloRepairAttemptsUsed} from '@/lib/media/zaloImageRepairBudget';
 import {ensureMessageImage, useEnsureMessageImage} from '@/lib/media/ensureMessageImage';
 import {attachVideoSource} from '@/lib/media/videoSource';
+import {useStartZaloCall, useZaloCallAvailable} from '@/hooks/zalo/useZaloCall';
 import {getGroupLayoutId} from '@/lib/chat/messages/messageGrouping';
 import {useInView} from '@/lib/media/inView';
 import {repairFacebookMessageMedia} from '@/lib/media/facebookMediaRepair';
@@ -324,7 +326,7 @@ export function EmployeeAvatar({name, avatarUrl}: { name: string; avatarUrl?: st
     if (!avatarUrl || imgError) {
         return (
             <div
-                className="w-6 h-6 rounded-full bg-purple-600/30 flex items-center justify-center text-purple-300 text-10 font-bold ring-1 ring-purple-500/40 flex-shrink-0 self-end mb-0.5"
+                className="w-6 h-6 rounded-full bg-purple-600/30 flex items-center justify-center text-purple-300 text-10 font-bold ring-1 ring-purple-500/40 flex-shrink-0 self-end mb-0.5 select-none"
                 title={tr('Gửi bởi: {{name}}', { name })}>
                 {(name || 'N').charAt(0).toUpperCase()}
             </div>
@@ -332,7 +334,7 @@ export function EmployeeAvatar({name, avatarUrl}: { name: string; avatarUrl?: st
     }
     return (
         <img src={avatarUrl} alt={name}
-             className="w-6 h-6 rounded-full object-cover ring-1 ring-purple-500/40 flex-shrink-0 self-end mb-0.5"
+             className="w-6 h-6 rounded-full object-cover ring-1 ring-purple-500/40 flex-shrink-0 self-end mb-0.5 select-none"
              title={tr('Gửi bởi: {{name}}', { name })}
              onError={() => setImgError(true)}
         />
@@ -421,6 +423,41 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
             }
         } catch {}
     }
+
+    // Treat fallback 'File' / whole extensionless title as empty ext
+    if (fileExt === 'file' || (fileTitle && !fileTitle.includes('.') && fileExt === fileTitle.toLowerCase())) {
+        fileExt = '';
+    }
+
+    // Pending / optimistic rows (e.g. library send) keep name & localPath in attachments before JSON content arrives
+    if (!fileTitle || fileTitle === 'File' || !fileExt) {
+        let fileAtt: any = getFirstAttachment(msg, 'file');
+        // extractAttachments() returns [] for Zalo, but optimistic Zalo sends still store attachments JSON
+        if (!fileAtt && msg.attachments) {
+            try {
+                const atts = typeof msg.attachments === 'string' ? JSON.parse(msg.attachments || '[]') : msg.attachments;
+                fileAtt = Array.isArray(atts) ? atts.find((a: any) => a?.type === 'file') : null;
+            } catch {}
+        }
+        if (fileAtt) {
+            const attName = String(fileAtt.name || (fileAtt as any).file_name || '');
+            if ((!fileTitle || fileTitle === 'File') && attName) fileTitle = attName;
+            if (!fileExt) {
+                const nameDot = attName.lastIndexOf('.');
+                if (nameDot >= 0 && nameDot < attName.length - 1) {
+                    fileExt = attName.slice(nameDot + 1).toLowerCase();
+                } else if (fileAtt.localPath) {
+                    const lp = String(fileAtt.localPath);
+                    const lpDot = lp.lastIndexOf('.');
+                    const lpSlash = Math.max(lp.lastIndexOf('/'), lp.lastIndexOf('\\'));
+                    if (lpDot > lpSlash && lpDot < lp.length - 1) {
+                        fileExt = lp.slice(lpDot + 1).toLowerCase();
+                    }
+                }
+            }
+        }
+    }
+    if (!fileTitle) fileTitle = 'File';
 
     let localFilePath = '';
     try {
@@ -538,6 +575,12 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
     const caption = telegramFileCaption(msg, fileTitle);
     const fileTime = ownTimestamp(msg);
 
+    const sendStatusText = isSent && msg.send_status === 'failed'
+        ? tr('Gửi thất bại')
+        : isSent && (msg.status === 'sending' || msg.send_status === 'pending' || msg.send_status === 'sending')
+            ? tr('Đang gửi...')
+            : '';
+
     const fileCard = (
         <div className={`flex flex-col px-3 py-2.5 rounded-lg min-w-[12.5rem] max-w-xs ${surface}`}>
             <div className="flex items-center gap-3">
@@ -586,9 +629,10 @@ export function FileBubble({msg, isSent, onOpenImage}: { msg: any; isSent: boole
                                         <polyline points="20 6 9 17 4 12"/>
                                     </svg>
                                     <span>{tr('Đã có trên máy')}</span></>
-                                : (fileHref || localFilePath) ? <span>{tr('Nhấn để tải')}</span>
-                                    : (isFacebook(msg.channel) && isSent) ? <span>{getStatusDisplay(msg, true).text}</span>
-                                        : <span>{tr('Đang tải về...')}</span>}
+                                : sendStatusText ? <span>{sendStatusText}</span>
+                                    : (fileHref || localFilePath) ? <span>{tr('Nhấn để tải')}</span>
+                                        : (isFacebook(msg.channel) && isSent) ? <span>{getStatusDisplay(msg, true).text}</span>
+                                            : <span>{tr('Đang tải về...')}</span>}
                     </p>
                 </button>
 
@@ -1669,7 +1713,8 @@ export function VoiceBubble({msg, isSent}: { msg: any; isSent: boolean }) {
     // ChatWindow already wraps voice messages in a bubble (background + time) → do not draw another background frame inside;
     // the play button / waveform use the primary color so they stand out on both the white (received) and light blue (sent) bubbles.
     return (
-        <div className="flex items-center gap-2.5 px-3 py-2 rounded-2xl min-w-[12.5rem] max-w-[17.5rem]">
+        <div className="flex flex-col gap-1 px-3 py-2 min-w-[12.5rem] max-w-[17.5rem]">
+            <div className="flex items-center gap-2.5">
             <audio
                 ref={audioRef}
                 src={audioSrc}
@@ -1728,6 +1773,7 @@ export function VoiceBubble({msg, isSent}: { msg: any; isSent: boolean }) {
                 <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/>
                 <path d="M19 10v2a7 7 0 01-14 0v-2"/>
             </svg>
+            </div>
         </div>
     );
 }
@@ -1813,7 +1859,7 @@ export function QuotedStickerPreview({content}: { content: string }) {
         return (
             <div
                 className="w-12 h-12 rounded-lg bg-muted/50 flex items-center justify-center animate-pulse flex-shrink-0">
-                <span className="text-lg">🎭</span>
+                <StickerIcon className="size-5 text-muted-foreground" />
             </div>
         );
     }
@@ -2151,7 +2197,7 @@ export function SingleImageInGroup({msg, onView, isSent, isSelecting: isSelectin
                     onError={handleImgError}
                 />
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <span className="w-9 h-9 rounded-full bg-black/60 border border-white/30 flex items-center justify-center text-white text-base pl-0.5">▶</span>
+                    <span className="w-9 h-9 rounded-full bg-black/60 border border-white/30 flex items-center justify-center text-white pl-0.5"><PlayIcon className="size-4 fill-current" /></span>
                 </div>
                 <div className="absolute inset-0 pointer-events-none ring-1 ring-inset ring-black/[0.18]"/>
                 {isSelectingProp && isSelected && (
@@ -2559,7 +2605,7 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
                  className="w-28 h-28 object-contain rounded-xl" onError={facebookSticker.onError}/>
         ) : (
             <div className="w-28 h-28 rounded-xl bg-muted/50 flex items-center justify-center animate-pulse">
-                <span className="text-2xl">🎭</span>
+                <StickerIcon className="size-6 text-muted-foreground" />
             </div>
         ));
     }
@@ -2577,7 +2623,7 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
                  className="w-28 h-28 object-contain rounded-xl" onError={metaSticker.onError}/>
         ) : (
             <div className="w-28 h-28 rounded-xl bg-muted/50 flex items-center justify-center animate-pulse">
-                <span className="text-2xl">🎭</span>
+                <StickerIcon className="size-6 text-muted-foreground" />
             </div>
         ));
     }
@@ -2586,7 +2632,7 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
         return withTime(
             <div
                 className="w-28 h-28 rounded-xl bg-muted/30 border border-input/30 flex flex-col items-center justify-center gap-1">
-                <span className="text-2xl opacity-40">🎭</span>
+                <StickerIcon className="size-6 opacity-40" />
                 <span className="text-10 text-muted-foreground text-center px-1 leading-tight">{tr('Sticker chưa hỗ trợ')}</span>
             </div>
         );
@@ -2612,7 +2658,7 @@ export function StickerBubble({msg, onOpenSet}: { msg: any; onOpenSet?: () => vo
     if (!stickerUrl) {
         return withTime(
             <div className="w-28 h-28 rounded-xl bg-muted/50 flex items-center justify-center animate-pulse">
-                <span className="text-2xl">🎭</span>
+                <StickerIcon className="size-6 text-muted-foreground" />
             </div>
         );
     }
@@ -2770,9 +2816,14 @@ export function CardBubble({msg, isSent, onOpenProfile, allContacts, groupMember
         />;
     }
     // recommened.calltime = a call with a duration, recommened.misscall = a missed call
-    if (action === 'recommened.calltime' || action === 'recommened.misscall') return <CallBubble parsed={parsed}
-                                                                                                 isSent={isSent}
-                                                                                                 timestamp={cardTime}/>;
+    if (action === 'recommened.calltime' || action === 'recommened.misscall') {
+        // "Gọi lại" under a call of a Zalo 1-1 conversation
+        const callBack = isZalo(msg.channel) && Number(msg.thread_type) === 0 && /^\d{5,25}$/.test(String(msg.thread_id || ''))
+            && String(msg.thread_id) !== String(msg.owner_zalo_id)
+            ? { zaloId: String(msg.owner_zalo_id || ''), peerId: String(msg.thread_id) }
+            : undefined;
+        return <CallBubble parsed={parsed} isSent={isSent} timestamp={cardTime} callBack={callBack}/>;
+    }
     return <ContactCardBubble parsed={parsed} isSent={isSent} onOpenProfile={onOpenProfile} timestamp={cardTime}/>;
 }
 
@@ -2908,11 +2959,34 @@ export function LinkBubble({
 }
 
 // ─── CallBubble - shows a call message ─────────────────────────────────
-export function CallBubble({parsed, isSent, timestamp}: {
+/** "Gọi lại": a Zalo 1-1 call back to the peer of this conversation (video after a video call). */
+function CallBackButton({zaloId, peerId, video}: { zaloId: string; peerId: string; video: boolean }) {
+    const available = useZaloCallAvailable();
+    const startCall = useStartZaloCall();
+    if (!available || !zaloId) return null;
+    // Name and avatar the person sees in the chat (an employee machine's own database may not know them)
+    const callBack = () => {
+        const contact = useChatStore.getState().contacts[zaloId]?.find((c) => c.contact_id === peerId);
+        void startCall({zaloId, peerId, video, peerName: contact?.alias || contact?.display_name || '', peerAvatar: contact?.avatar_url || ''});
+    };
+    return (
+        <button
+            type="button"
+            onClick={callBack}
+            className="mt-2 self-start rounded-md px-1.5 py-1 -mx-1.5 text-13 font-medium text-info hover:bg-foreground/5 press"
+        >
+            {tr('Gọi lại')}
+        </button>
+    );
+}
+
+export function CallBubble({parsed, isSent, timestamp, callBack}: {
     parsed: any;
     isSent: boolean;
     /** Sent time printed at the bottom of the card (leave empty = not printed) */
     timestamp?: number | string | null;
+    /** Account + peer of a Zalo 1-1 conversation: shows "Gọi lại" */
+    callBack?: { zaloId: string; peerId: string };
 }) {
     const surface = useBubbleSurface(isSent);
     const params = (() => {
@@ -2973,6 +3047,7 @@ export function CallBubble({parsed, isSent, timestamp}: {
                     <p className={`text-xs mt-0.5`}>{callTypeLabel}</p>
                 </div>
             </div>
+            {callBack && <CallBackButton zaloId={callBack.zaloId} peerId={callBack.peerId} video={isVideo}/>}
             <BubbleTime timestamp={timestamp}/>
         </div>
     );

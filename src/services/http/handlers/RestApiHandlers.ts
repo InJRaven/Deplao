@@ -213,7 +213,7 @@ export const handlers = {
 
     // is_replied (replied / not replied, based on the latest real message) like the IPC getContactsFiltered path
     const page = db().query<any>(
-      `SELECT contacts.*, ${db().replyStateColumnSql()} AS is_replied FROM contacts WHERE ${whereClause} ORDER BY last_message_time DESC LIMIT ? OFFSET ?`,
+      `SELECT contacts.*, ${db().replyStateColumnSql()} AS is_replied, ${db().lastOutgoingColumnSql()} AS last_outgoing FROM contacts WHERE ${whereClause} ORDER BY last_message_time DESC LIMIT ? OFFSET ?`,
       [...queryParams, limit, offset]
     ) || [];
 
@@ -230,7 +230,7 @@ export const handlers = {
 
   /**
    * Like IPC db:getContactsFiltered: the conversation list filters (channel, search, Unread, Other, Not replied, date
-   * range) run DatabaseService.getContactsFiltered on the Boss DB for the assigned account (checkEmployeeAccess has already checked
+   * range, Has notes) run DatabaseService.getContactsFiltered on the Boss DB for the assigned account (checkEmployeeAccess has already checked
    * `zaloId`). No limit → every matching conversation, like the IPC path.
    */
   getConversationsFiltered(employee: RegisteredEmployee, params: any): JsonResponse {
@@ -248,16 +248,43 @@ export const handlers = {
       const arr = Array.isArray(v) ? v : String(v ?? '').split(',');
       return arr.map(x => String(x).trim()).filter(Boolean).slice(0, 200);
     };
+    const contactType = params.contactType === 'user' || params.contactType === 'group' ? params.contactType : undefined;
+    let appointmentsOnly = flag(params.appointmentsOnly);
+    let appointmentsFromTs = positive(params.appointmentsFromTs);
+    let appointmentsToTs = positive(params.appointmentsToTs);
+    if (appointmentsOnly || appointmentsFromTs !== undefined || appointmentsToTs !== undefined) {
+      let canViewCalendar = false;
+      try {
+        const { default: ErpAuthContext } = require('../../erp/ErpAuthContext');
+        const ctx = ErpAuthContext.forEmployee(String(employee.employee_id));
+        ErpAuthContext.requirePermission('calendar.view', ctx);
+        canViewCalendar = true;
+      } catch {
+        canViewCalendar = false;
+      }
+      if (!canViewCalendar) {
+        appointmentsOnly = false;
+        appointmentsFromTs = undefined;
+        appointmentsToTs = undefined;
+      }
+    }
     const rows = db().getContactsFiltered(String(zaloId), {
       channel: params.channel ? String(params.channel) : undefined,
       search: params.search ? String(params.search) : undefined,
       unreadOnly: flag(params.unreadOnly),
       othersOnly: flag(params.othersOnly),
       excludeOthers: flag(params.excludeOthers),
+      contactType,
       unrepliedOnly: flag(params.unrepliedOnly),
+      mentionsOnly: flag(params.mentionsOnly),
       fromTs: positive(params.fromTs),
       toTs: positive(params.toTs),
-      contactType: params.contactType === 'user' || params.contactType === 'group' ? params.contactType : undefined,
+      notesOnly: flag(params.notesOnly),
+      notesFromTs: positive(params.notesFromTs),
+      notesToTs: positive(params.notesToTs),
+      appointmentsOnly,
+      appointmentsFromTs,
+      appointmentsToTs,
       contactIds: params.contactIds != null ? list(params.contactIds) : undefined,
       localLabelIds: params.localLabelIds != null ? list(params.localLabelIds).map(Number) : undefined,
       labelMode: params.labelMode === 'all' ? 'all' : undefined,

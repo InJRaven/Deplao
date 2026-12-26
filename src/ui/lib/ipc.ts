@@ -16,6 +16,9 @@ import type {
 } from '../../shared/telegram/telegramQuickModel';
 import type { TelegramCoveredStickerSet, TelegramStickerFileKind, TelegramStickerItem, TelegramStickerSetInfo } from '../../shared/telegram/telegramStickers';
 import type { UrlAuthInfo } from '../../shared/telegram/telegramMiniApp';
+import type { TelegramForwardResult } from '../../shared/telegram/telegramForward';
+import type { TelegramBotGroupApi, TelegramGroupManageApi } from '../../shared/telegram/groupManageApi';
+import type { BotMenuButton, BotMenuCommand, BotMenuListKey, BotMenuSnapshot } from '../../shared/telegram/botMenu';
 import type { CampaignEngagementResponse, OutreachStats } from '../../shared/analytics/messageEngagement';
 import type { CampaignCloneParams, CampaignCloneResponse } from '../../shared/crm/campaignCopy';
 import type { NoteImageAttachment } from '../../shared/crm/noteAttachments';
@@ -41,6 +44,17 @@ import type {
   CLOUD_CLEANUP_PROGRESS_EVENT,
   CLOUD_RESTORE_PROGRESS_EVENT,
 } from '../../shared/cloud/cloudContracts';
+import type {
+  McpIpcContract,
+  McpStatus,
+  McpConnectionInput,
+  McpLastClient,
+  McpSettingKey,
+  McpApprovalDecision,
+  McpApprovalView,
+  McpApprovalStatus,
+  MCP_EVENTS,
+} from '../../shared/mcp/types';
 import { tr } from '../../shared/i18n';
 
 export type { EmployeeCredentialsEvent, EmployeeResyncEvent, WorkspaceConnectionStatusEvent };
@@ -260,6 +274,40 @@ export interface ApiIpc {
   eventTypes: () => ApiResult<{ types: Array<{ type: string; description: string; ephemeral?: boolean; global?: boolean }> }>;
 }
 
+// ─── AI agents (MCP): Tools → Kết nối AI Agent (MCP), contract in src/shared/mcp/types.ts ───────────────────────────
+type McpCall<C extends keyof McpIpcContract> = Promise<McpIpcContract[C]['res']>;
+export interface McpIpc {
+  status: () => McpCall<'mcp:status'>;
+  /** Answers with the new status even when the listener failed to open (status.error tells why). */
+  setEnabled: (enabled: boolean) => McpCall<'mcp:setEnabled'>;
+  setSetting: (key: McpSettingKey, value: string) => McpCall<'mcp:settings:set'>;
+  connectionsList: (includeRevoked?: boolean) => McpCall<'mcp:connections:list'>;
+  /** The token comes back once, in this answer only. */
+  connectionsCreate: (input: McpConnectionInput) => McpCall<'mcp:connections:create'>;
+  connectionsUpdate: (id: string, patch: Partial<McpConnectionInput>) => McpCall<'mcp:connections:update'>;
+  connectionsRevoke: (id: string) => McpCall<'mcp:connections:revoke'>;
+  /** New token for the same connection (the old one stops working); returned once. */
+  connectionsRotate: (id: string) => McpCall<'mcp:connections:rotate'>;
+  connectionsRevokeAll: () => McpCall<'mcp:connections:revokeAll'>;
+  logsList: (query?: McpIpcContract['mcp:logs:list']['req']) => McpCall<'mcp:logs:list'>;
+  clientsList: () => McpCall<'mcp:clients:list'>;
+  /** Saves the Claude Desktop package (.mcpb) in Downloads and opens it. It never holds a token. */
+  clientsSaveMcpb: () => McpCall<'mcp:clients:saveMcpb'>;
+  /** Opens an install link (the link carries the token). Refused unless it is the agent's own install link. */
+  clientsOpenLink: (agentId: string, link: string) => McpCall<'mcp:clients:openLink'>;
+  /** Writes (or replaces) the "deplao" entry in the agent's own config file. The token must belong to an active connection; the main process picks the file. */
+  clientsConfigure: (agentId: string, token: string) => McpCall<'mcp:clients:configure'>;
+  /** Removes only the "deplao" entry from the agent's config file. */
+  clientsUnconfigure: (agentId: string) => McpCall<'mcp:clients:unconfigure'>;
+  approvalsList: () => McpCall<'mcp:approvals:list'>;
+  approvalsDecide: (decision: McpApprovalDecision) => McpCall<'mcp:approvals:decide'>;
+  /** Push events from main. Returns the unsubscribe function. */
+  on(channel: typeof MCP_EVENTS.statusChanged, callback: (status: McpStatus) => void): () => void;
+  on(channel: typeof MCP_EVENTS.connectionSeen, callback: (payload: { connectionId: string; lastClient: McpLastClient }) => void): () => void;
+  on(channel: typeof MCP_EVENTS.approvalRequested, callback: (approval: McpApprovalView) => void): () => void;
+  on(channel: typeof MCP_EVENTS.approvalResolved, callback: (payload: { id: string; status: McpApprovalStatus }) => void): () => void;
+}
+
 // ─── Plugin ──────────────────────────────────────────────────────────────────
 export interface PluginPermissionInfo { id: string; label: string; group: string; risky: boolean }
 export interface PluginSettingsField {
@@ -414,6 +462,7 @@ declare global {
   interface Window {
     electronAPI: {
       api: ApiIpc;
+      mcp: McpIpc;
       plugins: PluginsIpc;
       /** Internet & Cloud (Cloudflare): main process only; backup tokens / passwords never go back to the renderer. */
       cloudflare?: CloudflareIpc;
@@ -455,6 +504,20 @@ declare global {
         /** Stretches a Zalo account was offline (messages missed until synced from the phone). */
         getOfflineGaps: () => Promise<{ success: boolean; gaps: Array<{ zaloId: string; since: number; until: number }> }>;
         dismissOfflineGap: (zaloId: string) => Promise<{ success: boolean }>;
+      };
+      zaloCall: {
+        /** A 1-1 voice (or `video`) call from this account to peerId: opens the call window. error 'busy' = a call is already on. */
+        start: (params: { zaloId: string; peerId: string; peerName?: string; peerAvatar?: string; video?: boolean }) => Promise<{ success: boolean; callId?: number; error?: string }>;
+        /** Step 0 of the Zalo calls plan: requestcall + relays, then cancel (dev tool, see lib/calls/devZaloCallProbe). */
+        probe: (params: { zaloId: string; peerId: string; video?: boolean; ring?: boolean; holdMs?: number }) => Promise<{ success: boolean; report?: Record<string, unknown>; error?: string }>;
+        recentEvents: (zaloId?: string) => Promise<{ success: boolean; events?: Array<Record<string, unknown>>; error?: string }>;
+        /** Delete a local call recording (row, file and transcript); an employee's call is proxied to the machine that holds the file. */
+        deleteRecording: (params: { zaloId: string; threadId: string; msgId: string }) => Promise<{ success: boolean; error?: string }>;
+        /** Settings → Cuộc gọi. */
+        getSettings: () => Promise<{ success: boolean; settings?: import('../../shared/zalo/zaloCallSettings').ZaloCallSettings; customRingtoneUrl?: string; error?: string }>;
+        setSettings: (patch: import('../../shared/zalo/zaloCallSettings').ZaloCallSettingsPatch) => Promise<{ success: boolean; settings?: import('../../shared/zalo/zaloCallSettings').ZaloCallSettings; customRingtoneUrl?: string; error?: string }>;
+        /** Choose a custom ringtone file (copied into the app data folder). Employee machines cannot pick one. */
+        pickRingtone: () => Promise<{ success: boolean; canceled?: boolean; path?: string; url?: string; error?: string }>;
       };
       zalo: {
         sendMessage: (params: any) => Promise<any>;
@@ -622,7 +685,7 @@ declare global {
         /** Messages after a timestamp, oldest first (scrolling down a window that does not reach the newest message) */
         getMessagesAfter: (params: { zaloId: string; threadId: string; after: number; limit?: number }) => Promise<{ success: boolean; error?: string; messages?: any[] }>;
         getContacts: (zaloId: string) => Promise<any>;
-        getContactsFiltered: (params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; unrepliedOnly?: boolean; fromTs?: number; toTs?: number; contactType?: 'user' | 'group'; contactIds?: string[]; localLabelIds?: number[]; labelMode?: 'all' | 'any'; anyLocalLabel?: boolean; folderId?: number; excludeFolderThreads?: boolean; limit?: number; offset?: number }) => Promise<{ success: boolean; contacts: any[] }>;
+        getContactsFiltered: (params: { zaloId: string; channel?: string; search?: string; othersOnly?: boolean; excludeOthers?: boolean; unreadOnly?: boolean; contactType?: 'user' | 'group'; unrepliedOnly?: boolean; mentionsOnly?: boolean; fromTs?: number; toTs?: number; notesOnly?: boolean; notesFromTs?: number; notesToTs?: number; appointmentsOnly?: boolean; appointmentsFromTs?: number; appointmentsToTs?: number; contactIds?: string[]; localLabelIds?: number[]; labelMode?: 'all' | 'any'; anyLocalLabel?: boolean; folderId?: number; excludeFolderThreads?: boolean; limit?: number; offset?: number }) => Promise<{ success: boolean; contacts: any[] }>;
         /** Workflow contact picker: accent-insensitive search + type filter + paging in the main process */
         searchContactsForPicker: (params: { zaloId: string; search?: string; type?: 'user' | 'group' | 'all'; limit?: number; offset?: number; ids?: string[] }) => Promise<{
           success: boolean;
@@ -880,8 +943,8 @@ declare global {
       i18n?: { getLanguages: () => Promise<{ current: string; languages: Array<{ code: string; name: string; english: string; coverage: number }> }>; setLanguage: (lang: string) => Promise<{ success: boolean; lang?: string; error?: string }> };
       /** Chat settings kept in main (electron/ipc/chat/chatIpc.ts). */
       chat?: {
-        getPrefs: () => Promise<{ success: boolean; prefs?: { aiReplyMarksUnread: boolean }; error?: string }>;
-        setPrefs: (patch: { aiReplyMarksUnread?: boolean }) => Promise<{ success: boolean; prefs?: { aiReplyMarksUnread: boolean }; error?: string }>;
+        getPrefs: () => Promise<{ success: boolean; prefs?: { aiReplyMarksUnread: boolean; callRecording?: import('../../shared/zalo/zaloCallRecording').ZaloCallRecordingSettings }; error?: string }>;
+        setPrefs: (patch: { aiReplyMarksUnread?: boolean; callRecording?: Partial<import('../../shared/zalo/zaloCallRecording').ZaloCallRecordingSettings> }) => Promise<{ success: boolean; prefs?: { aiReplyMarksUnread: boolean; callRecording?: import('../../shared/zalo/zaloCallRecording').ZaloCallRecordingSettings }; error?: string }>;
         /** Wallpaper picture: file picker, copy into the app data folder → its local-media URL (canceled = closed the picker). */
         pickWallpaper: () => Promise<{ success: boolean; url?: string; canceled?: boolean; error?: string }>;
         clearWallpaper: () => Promise<{ success: boolean; error?: string }>;
@@ -905,6 +968,7 @@ declare global {
       };
       library: {
         getItems:    (params: any) => Promise<any>;
+        getSendPath?: (uuid: string) => Promise<{ success: boolean; filePath?: string; fallback?: boolean; error?: string }>;
         upload:      (params: any) => Promise<any>;
         deleteItem:  (uuid: string) => Promise<any>;
         getFolders:  (params: { zaloId: string; ownerZaloIds?: string[]; type?: string }) => Promise<any>;
@@ -1021,7 +1085,7 @@ declare global {
         pluginStatus?:   (ref: string) => Promise<{ success: boolean; status?: PluginAiStatus; error?: string; code?: string }>;
         pluginModels?:   (ref: string) => Promise<{ success: boolean; models: PluginAiModelOption[]; error?: string; code?: string }>;
         getFiles:        (assistantId: string) => Promise<{ success: boolean; files: any[]; error?: string }>;
-        uploadFile:      (assistantId: string, filePath: string) => Promise<{ success: boolean; id?: number; fileName?: string; error?: string }>;
+        uploadFile:      (assistantId: string, filePath: string) => Promise<{ success: boolean; id?: number; fileName?: string; fileSize?: number; hasContent?: boolean; chars?: number; cut?: boolean; unreadPages?: number[]; hiddenLeftOut?: true; code?: string; error?: string }>;
         removeFile:      (fileId: number) => Promise<{ success: boolean; error?: string }>;
         suggest:         (assistantId: string, chatHistory: any[], count?: number) => Promise<{ success: boolean; suggestions: string[]; error?: string }>;
         chat:            (assistantId: string, messages: any[], structured?: boolean, maxTokens?: number) => Promise<{ success: boolean; result?: string; totalTokens?: number; promptTokens?: number; completionTokens?: number; error?: string }>;
@@ -1032,6 +1096,10 @@ declare global {
         getAccountAssistants: (zaloId: string) => Promise<{ success: boolean; suggestion?: string | null; panel?: string | null; error?: string }>;
         getUsageLogs:  (opts?: { assistantId?: string; dateFrom?: number; dateTo?: number; limit?: number }) => Promise<{ success: boolean; logs: any[]; error?: string }>;
         getUsageStats: (opts?: { assistantId?: string; days?: number }) => Promise<{ success: boolean; stats: any[]; error?: string }>;
+        /** Saved AI transcript of a voice message / call recording (null when not transcribed yet). */
+        getMessageTranscript: (params: { zaloId: string; msgId: string }) => Promise<{ success: boolean; transcript?: import('../../shared/zalo/zaloCallRecording').MessageTranscript | null; error?: string }>;
+        /** Runs the default AI assistant on the message audio and stores the transcript (force = redo). */
+        transcribeMessage: (params: { zaloId: string; threadId: string; msgId: string; force?: boolean }) => Promise<{ success: boolean; transcript?: import('../../shared/zalo/zaloCallRecording').MessageTranscript; error?: string }>;
         // AI Conversations
         getOrCreateConversation: (params: { zaloId: string; threadId: string; assistantId: string }) => Promise<{ success: boolean; conversation?: any; error?: string }>;
         getConversationMessages: (params: { conversationId: string }) => Promise<{ success: boolean; messages: any[]; error?: string }>;
@@ -1143,7 +1211,7 @@ declare global {
         checkHealth:          (params: { accountId: string }) => Promise<{ success: boolean; alive: boolean; listenerConnected: boolean; reason?: string }>;
         sendMessage:          (params: { accountId: string; threadId: string; body: string; options?: any }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
         sendAttachment:       (params: { accountId: string; threadId: string; filePath: string; body?: string; typeChat?: 'user' | null; fileType?: 'image' | 'video' | 'audio' | 'file'; _libraryUuid?: string; replyToMessageId?: string; voice?: boolean }) => Promise<{ success: boolean; error?: string }>;
-        sendAttachments:      (params: { accountId: string; threadId: string; filePaths: string[]; body?: string; typeChat?: 'user' | null }) => Promise<{ success: boolean; uploadedCount?: number; totalCount?: number; error?: string }>;
+        sendAttachments:      (params: { accountId: string; threadId: string; filePaths: string[]; body?: string; typeChat?: 'user' | null; replyToMessageId?: string }) => Promise<{ success: boolean; uploadedCount?: number; totalCount?: number; messageId?: string; messageIds?: string[]; error?: string }>;
         unsendMessage:        (params: { accountId: string; messageId: string }) => Promise<{ success: boolean; error?: string }>;
         addReaction:          (params: { accountId: string; messageId: string; emoji: string; action: 'add' | 'remove' }) => Promise<{ success: boolean; error?: string }>;
         getThreads:           (params: { accountId: string; forceRefresh?: boolean }) => Promise<{ success: boolean; threads: any[]; error?: string }>;
@@ -1219,33 +1287,41 @@ declare global {
         getUserInfoFacebookHtml: (params: { accountId: string; userId: string }) => Promise<{ success: boolean; name?: string; avatarUrl?: string; error?: string }>;
       };
       // ─── Telegram Bot ──────────────────────────────────────────────────
-      telegram: {
+      telegram: TelegramBotGroupApi & {
         validateBot:    (botToken: string) => Promise<{ success: boolean; bot?: any; error?: string }>;
         startBot:       (account: { accountId: string; botToken: string; botUsername: string; botFirstName: string }) => Promise<{ success: boolean; error?: string }>;
         stopBot:        (accountId: string) => Promise<{ success: boolean; error?: string }>;
         isBotPolling:   (params: { accountId: string }) => Promise<{ success: boolean; polling: boolean }>;
-        sendMessage:    (params: { accountId: string; chatId: string; text: string; parseMode?: string; replyMarkup?: Record<string, any>; mentions?: Array<{ uid: string; pos: number; len: number }> }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
-        sendPhoto:      (params: { accountId: string; chatId: string; photoPath: string; caption?: string }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
+        sendMessage:    (params: { accountId: string; chatId: string; text: string; parseMode?: string; replyMarkup?: Record<string, any>; mentions?: Array<{ uid: string; pos: number; len: number }>; replyToMessageId?: string }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
+        sendPhoto:      (params: { accountId: string; chatId: string; photoPath: string; caption?: string; replyToMessageId?: string; _libraryUuid?: string }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
         /** Several photos as one album (sendMediaGroup, chunked to 10). */
-        sendPhotoAlbum: (params: { accountId: string; chatId: string; photoPaths: string[]; caption?: string }) => Promise<{ success: boolean; messageId?: string; messageIds?: string[]; error?: string }>;
-        sendVideo:      (params: { accountId: string; chatId: string; videoPath: string; caption?: string }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
-        sendDocument:   (params: { accountId: string; chatId: string; filePath: string; caption?: string }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
-        sendAudio:      (params: { accountId: string; chatId: string; audioPath: string; caption?: string }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
+        sendPhotoAlbum: (params: { accountId: string; chatId: string; photoPaths: string[]; caption?: string; replyToMessageId?: string }) => Promise<{ success: boolean; messageId?: string; messageIds?: string[]; error?: string }>;
+        sendVideo:      (params: { accountId: string; chatId: string; videoPath: string; caption?: string; replyToMessageId?: string; _libraryUuid?: string }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
+        sendDocument:   (params: { accountId: string; chatId: string; filePath: string; caption?: string; replyToMessageId?: string; _libraryUuid?: string }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
+        sendAudio:      (params: { accountId: string; chatId: string; audioPath: string; caption?: string; replyToMessageId?: string; _libraryUuid?: string }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
         sendSticker:    (params: { accountId: string; chatId: string; stickerPath: string }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
-        sendVoice:      (params: { accountId: string; chatId: string; voicePath: string; caption?: string }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
+        sendVoice:      (params: { accountId: string; chatId: string; voicePath: string; caption?: string; replyToMessageId?: string }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
         sendAnimation:  (params: { accountId: string; chatId: string; animPath: string; caption?: string }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
         sendVideoNote:  (params: { accountId: string; chatId: string; videoPath: string }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
-        forwardMessage: (params: { accountId: string; chatId: string; fromChatId: string; messageId: string }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
+        /** `messageIds`: the messages of one album, forwarded together so they stay an album. */
+        forwardMessage: (params: { accountId: string; chatId: string; fromChatId: string; messageId: string; messageIds?: string[] }) => Promise<TelegramForwardResult>;
         deleteMessage:  (params: { accountId: string; chatId: string; messageId: string }) => Promise<{ success: boolean; error?: string }>;
         addReaction:    (params: { accountId: string; chatId: string; messageId: string; emoji: string }) => Promise<{ success: boolean; error?: string }>;
         pinMessage:     (params: { accountId: string; chatId: string; messageId: string }) => Promise<{ success: boolean; error?: string }>;
+        /** Without `messageId`: the newest pin. */
+        unpinChatMessage:(params: { accountId: string; chatId: string; messageId?: string }) => Promise<{ success: boolean; error?: string }>;
         sendPoll:       (params: { accountId: string; chatId: string; question: string; options: string[] }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
         editMessage:    (params: { accountId: string; chatId: string; messageId: string; text: string }) => Promise<{ success: boolean; error?: string }>;
         getActiveBots:  () => Promise<{ success: boolean; bots: any[]; error?: string }>;
+        /** Command menu of the bot, read from Telegram (cached: the last read). Not read → the last read + the reason. */
+        getBotMenu:     (params: { accountId: string; cached?: boolean }) => Promise<{ success: boolean; snapshot: BotMenuSnapshot | null; error?: string }>;
+        /** conflict = nothing written, the menu on Telegram changed since `base` (menuSignature of the snapshot edited). */
+        saveBotMenu:    (params: { accountId: string; base: string; force?: boolean; commands: BotMenuCommand[]; button: BotMenuButton; clear?: BotMenuListKey[] }) => Promise<{ success: boolean; conflict?: boolean; error?: string; snapshot?: BotMenuSnapshot | null }>;
       };
       // ─── Telegram User (MTProto) ───────────────────────────────────────
-      telegramUser: {
-        sendCode:       (phoneNumber: string) => Promise<{ success: boolean; phoneCodeHash?: string; error?: string }>;
+      telegramUser: TelegramGroupManageApi & {
+        /** codeLength = how many digits Telegram says the code has (0 = not told). */
+        sendCode:       (phoneNumber: string) => Promise<{ success: boolean; phoneCodeHash?: string; codeLength?: number; error?: string }>;
         signIn:         (params: { phoneNumber: string; code: string; phoneCodeHash: string }) => Promise<{ success: boolean; stringSession?: string; accountId?: string; userInfo?: { firstName: string; lastName: string; phone: string }; error?: string }>;
         signIn2FA:      (password: string) => Promise<{ success: boolean; stringSession?: string; accountId?: string; userInfo?: { firstName: string; lastName: string; phone: string }; error?: string }>;
         startListener:  (account: { accountId: string; phoneNumber: string; stringSession: string }) => Promise<{ success: boolean; error?: string }>;
@@ -1253,6 +1329,8 @@ declare global {
         /** OS reports connectivity again: main process rebuilds dead MTProto connections now. */
         networkOnline:  () => Promise<{ success: boolean; error?: string }>;
         sendMessage:    (params: { accountId: string; chatId: string; text: string; mentions?: Array<{ uid: string; pos: number; len: number }> }) => Promise<{ success: boolean; messageId?: string; error?: string }>;
+        /** Command menu of a bot as this account sees it (typing "/", the Menu button). */
+        getBotCommands: (params: { accountId: string; botId: string }) => Promise<{ success: boolean; commands?: Array<{ command: string; description: string }>; error?: string }>;
         isConnected:    (accountId: string) => Promise<{ success: boolean; connected: boolean; error?: string }>;
         getActive:      () => Promise<{ success: boolean; listeners: any[]; error?: string }>;
         refreshMessages:(params: { accountId: string }) => Promise<{ success: boolean; inserted?: number; pending?: boolean; error?: string }>;
@@ -1268,7 +1346,7 @@ declare global {
         // Message operations
         editMessage:    (params: { accountId: string; chatId: string; messageId: string; text: string }) => Promise<{ success: boolean; error?: string }>;
         deleteMessages: (params: { accountId: string; chatId: string; messageIds: string[] }) => Promise<{ success: boolean; error?: string }>;
-        forwardMessages:(params: { accountId: string; fromChatId: string; toChatId: string; messageIds: string[] }) => Promise<{ success: boolean; error?: string }>;
+        forwardMessages:(params: { accountId: string; fromChatId: string; toChatId: string; messageIds: string[] }) => Promise<TelegramForwardResult>;
         pinMessage:     (params: { accountId: string; chatId: string; messageId: string; silent?: boolean; unpin?: boolean }) => Promise<{ success: boolean; error?: string }>;
         syncPinnedMessages: (params: { accountId: string; chatId: string }) => Promise<{ success: boolean; pins?: any[]; error?: string }>;
         ensureMessageAvailable: (params: { accountId: string; chatId: string; messageId: string }) => Promise<{ success: boolean; message?: any; error?: string }>;
@@ -1328,7 +1406,8 @@ declare global {
           error?: string;
         }>;
         addChatUser:       (params: { accountId: string; chatId: string; userId: string }) => Promise<{ success: boolean; error?: string }>;
-        deleteChatUser:    (params: { accountId: string; chatId: string; userId: string; revokeHistory?: boolean }) => Promise<{ success: boolean; error?: string; code?: 'NOT_PARTICIPANT' }>;
+        /** A supergroup / channel keeps a removed person out until they are unblocked; `allowReturn` = they may join again. */
+        deleteChatUser:    (params: { accountId: string; chatId: string; userId: string; revokeHistory?: boolean; allowReturn?: boolean }) => Promise<{ success: boolean; error?: string; code?: 'NOT_PARTICIPANT' }>;
         editChatTitle:     (params: { accountId: string; chatId: string; title: string }) => Promise<{ success: boolean; error?: string }>;
         editChatPhoto:     (params: { accountId: string; chatId: string; photoPath: string }) => Promise<{ success: boolean; error?: string }>;
         editChatAdmin:     (params: { accountId: string; chatId: string; userId: string; isAdmin: boolean }) => Promise<{ success: boolean; error?: string }>;
@@ -1608,6 +1687,7 @@ const erp = wrapErpApi(window.electronAPI?.erp);
 export const ipc = {
   login: window.electronAPI?.login,
   mobileSync: window.electronAPI?.mobileSync,
+  zaloCall: window.electronAPI?.zaloCall,
   zalo: window.electronAPI?.zalo,
   db: window.electronAPI?.db,
   file: window.electronAPI?.file,
@@ -1629,6 +1709,7 @@ export const ipc = {
   workspace: window.electronAPI?.workspace,
   relay: window.electronAPI?.relay,
   api: window.electronAPI?.api,
+  mcp: window.electronAPI?.mcp,
   plugins: window.electronAPI?.plugins,
   cloudflare: window.electronAPI?.cloudflare,
   fb: window.electronAPI?.fb,

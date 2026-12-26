@@ -13,9 +13,11 @@ import ipc from '../../lib/ipc'
 import { messageQueue } from '@/lib/chat/send/MessageQueue';
 import DataAccessor from '../../lib/data/DataAccessor';;
 import { getMessageCacheKey, useChatStore, type MessageItem } from '@/store/chat/chatStore';
+import { useAgentMarkStore, type AgentMarkEvent } from '@/store/chat/agentMarkStore';
 import { stripMessengerFormatting } from '../../../shared/facebook/messengerFormatting';
 import { FB_TEMPLATE_MSG_TYPE, fbTemplateText } from '../../../shared/facebook/facebookTemplate';
 import { replyStateForIncoming } from '../../../shared/chat/replyState';
+import { formatLastOutgoing } from '../../../shared/chat/lastOutgoing';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
 import { useEmployeeStore } from '@/store/employee/employeeStore';
@@ -29,6 +31,7 @@ import { isLatestOnScreen } from '@/lib/chat/read/readProgress';
 import { isRestoredThread } from '@/lib/chat/read/restoredThread';
 import { getFilteredUnreadCount } from '@/lib/notifications/badgeUtils';
 import { applyRepeatedFbMessage } from '@/lib/chat/facebook/repeatedFbMessage';
+import { stripPreviewEmoji } from '@/lib/chat/messages/previewEmoji';
 import { ImageIcon, PaletteIcon, PaperclipIcon } from '@/components/common/icons';
 import { tr } from '../../../shared/i18n';
 import { useChatFolderStore } from '@/store/chat/chatFolderStore';
@@ -331,7 +334,7 @@ export function useChatEvents(): void {
       // Replied / not replied based on the latest real message (shared/chat/replyState): a message I sent from another machine = replied, a message from the other person
       // (even while the conversation is open) = not replied. Previously it only changed when the unread count went up
       const fbReplyState = replyStateForIncoming(
-        { msgType: normalized.msg_type, timestamp: normalized.timestamp, isSelf },
+        { msgType: normalized.msg_type, timestamp: normalized.timestamp, isSelf, content: normalized.content },
         (useChatStore.getState().contacts[fbAccountId] || []).find(c => c.contact_id === threadId)?.last_message_time,
       );
       // A conversation the list has not loaded (new message request, older row): take its DB row (name, picture, type,
@@ -364,6 +367,11 @@ export function useChatEvents(): void {
         last_message_time: normalized.timestamp,
         channel: 'facebook',
         ...(fbReplyState !== undefined ? { is_replied: fbReplyState } : {}),
+        ...(fbReplyState === 1 && normalized.msg_id
+          ? { last_outgoing: formatLastOutgoing(normalized.timestamp, String(normalized.msg_id)) }
+          : fbReplyState === 0
+            ? { last_outgoing: null }
+            : {}),
       });
 
       // The name / picture of a new conversation is looked up by the main process in the background (FacebookProfileResolver,
@@ -430,7 +438,7 @@ export function useChatEvents(): void {
             const notifTitle = `[${getAccountDisplayName(fbAccountId)}] ${contactName}`;
             showDesktopNotification(
               notifTitle,
-              lastMsgPreview,
+              stripPreviewEmoji(lastMsgPreview), // the OS popup takes plain text only
               contactAvatar,
               { zaloId: fbAccountId, threadId, threadType: 0 }
             );
@@ -529,7 +537,7 @@ export function useChatEvents(): void {
             const acc = accounts.find((a: any) => a.zalo_id === data.fbAccountId || a.facebook_id === data.fbAccountId);
             const name = acc?.full_name || acc?.zalo_id || data.fbAccountId;
             useAppStore.getState().showNotification(
-              tr('⚠️ Tài khoản Facebook "{{name}}" đã hết phiên đăng nhập (FB phát hiện bất thường hoặc cookie hết hạn). Vào Dashboard → "Đăng nhập lại" để đăng nhập lại.', { name }),
+              tr('Tài khoản Facebook "{{name}}" đã hết phiên đăng nhập (FB phát hiện bất thường hoặc cookie hết hạn). Vào Dashboard → "Đăng nhập lại" để đăng nhập lại.', { name }),
               'error'
             );
           }
@@ -718,6 +726,12 @@ export function useChatEvents(): void {
       }
     });
     if (unsubLocalPath) unsubscribers.push(unsubLocalPath);
+
+    // ─── An AI agent (MCP) sent these messages, on any channel → "AI gửi" next to their send time ──
+    const unsubAgentMark = ipc.on?.('event:messageSentByAgent', (data: AgentMarkEvent) => {
+      useAgentMarkStore.getState().apply(data);
+    });
+    if (unsubAgentMark) unsubscribers.push(unsubAgentMark);
 
     return () => {
       unsubscribers.forEach((fn) => fn());

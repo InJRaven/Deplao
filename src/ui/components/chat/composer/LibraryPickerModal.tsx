@@ -30,7 +30,8 @@ import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import type { Channel } from '../../../../configs/channels/channelConfig';
 import { isNonZalo, CHANNEL, isZalo, isTelegram, isFacebook } from '@/lib/channels/channelHelper';
 import ChannelBadge from '@/components/common/avatars/ChannelBadge';
-import { CloseIcon, EditIcon, FolderIcon, ImageIcon, MonitorIcon, RefreshIcon, SendIcon, StarIcon, TrashIcon } from '@/components/common/icons';
+import { CloseIcon, EditIcon, FilmIcon, FolderIcon, FolderOpenIcon, ImageIcon, MonitorIcon, RefreshIcon, SendIcon, StarIcon, TrashIcon } from '@/components/common/icons';
+import { Spinner } from '@/components/common/PageLoading';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { rem } from '@/lib/app/uiScale';
@@ -38,6 +39,24 @@ import { Input } from '@/components/ui';
 import { useOverlayMotion } from '@/components/ui/dialog';
 import AccountSelect from '@/components/common/accounts/AccountSelect';
 import { showConfirm } from '@/components/common/ConfirmDialog';
+
+/**
+ * Resolves the local file path to hand to a channel for a library item.
+ * Documents (`type === 'file'`) request a reusable named copy via IPC so the
+ * recipient sees the item's name instead of `<uuid>.<ext>`.
+ */
+export async function resolveLibraryItemSendPath(
+  item: { uuid?: string; type?: string; _localPath?: string },
+  getSendPath?: (uuid: string) => Promise<{ success?: boolean; filePath?: string } | undefined>,
+): Promise<string> {
+  const fallback = item._localPath || '';
+  if (!fallback || item.type !== 'file' || !item.uuid || !getSendPath) return fallback;
+  try {
+    const res = await getSendPath(item.uuid);
+    if (res?.success && res.filePath) return res.filePath;
+  } catch { /* fall back to stored file path */ }
+  return fallback;
+}
 
 interface LibraryItem {
   uuid: string;
@@ -509,7 +528,7 @@ export default function LibraryPickerModal({
     console.log('[Library] sendItem channel:', channel);
 
     try {
-      const filePath = item._localPath || '';
+      const filePath = await resolveLibraryItemSendPath(item, ipc.library?.getSendPath);
       if (!filePath) {
         console.warn('[Library] sendItem: no local path available');
         return;
@@ -579,7 +598,7 @@ export default function LibraryPickerModal({
         msg_id: batchTempId, owner_zalo_id: zaloId, thread_id: threadId,
         thread_type: threadType, sender_id: zaloId, content: '',
         msg_type: 'image', timestamp: Date.now(), is_sent: 1, status: 'sending',
-        send_status: 'sending', temp_id: batchTempId, media_type: 'image', ...topicField,
+        send_status: 'sending', temp_id: batchTempId, media_type: 'image', channel: channel as any, ...topicField,
         attachments: JSON.stringify(previewPaths.map(fp => ({ type: 'image', localPath: fp }))),
         local_paths: JSON.stringify(previewPaths.reduce((acc, fp, i) => ({ ...acc, [`img${i}`]: fp }), {})),
       });
@@ -645,8 +664,8 @@ export default function LibraryPickerModal({
         msg_id: tempId, owner_zalo_id: zaloId, thread_id: threadId,
         thread_type: threadType, sender_id: zaloId, content: '',
         msg_type: item.type, timestamp: Date.now(), is_sent: 1, status: 'sending',
-        send_status: 'pending', temp_id: tempId, media_type: item.type as any, ...topicField,
-        attachments: JSON.stringify([{ type: item.type, localPath: previewPath }]),
+        send_status: 'pending', temp_id: tempId, media_type: item.type as any, channel: itemChannel as any, ...topicField,
+        attachments: JSON.stringify([{ type: item.type, localPath: previewPath, ...(item.name ? { name: item.name } : {}) }]),
       });
       messageQueue.enqueue({
         tempId, zaloId, threadId, threadType, channel: itemChannel,
@@ -654,7 +673,7 @@ export default function LibraryPickerModal({
           try {
             // Every non-Zalo channel uses its adapter, including Facebook.
             if (itemIsNonZalo) {
-              const fp = item._localPath || '';
+              const fp = await resolveLibraryItemSendPath(item, ipc.library?.getSendPath);
               if (!fp && !item.uuid) return { success: false, error: 'No local file path' };
               // Employee machine: no library file → uuid, Boss converts it to the file path
               const library = fp ? {} : { libraryUuid: item.uuid };
@@ -685,7 +704,7 @@ export default function LibraryPickerModal({
               }
             } else {
               const opts: any = { auth: auth || {}, zaloId, threadId, threadType };
-              if (item._localPath) opts.filePath = item._localPath;
+              if (item._localPath) opts.filePath = await resolveLibraryItemSendPath(item, ipc.library?.getSendPath);
               else { opts.fileUrl = item.fileUrl; opts._libraryUuid = item.uuid; }
               const res = await ipc.zalo.sendFile(opts);
               return { success: true, ...extractMsgIdFromResponse(res, 'zalo') };
@@ -811,7 +830,7 @@ export default function LibraryPickerModal({
   };
 
   const selectedItems = items.filter(i => selected.has(i.uuid));
-  const typeLabel = TYPE_LABELS[initialType] || '📁 Media';
+  const typeLabel = TYPE_LABELS[initialType] || 'Media';
 
   // ── Build folder tree ───────────────────────────────────────
 
@@ -926,7 +945,7 @@ export default function LibraryPickerModal({
                 className={`flex items-center gap-2 px-3 py-1.5 rounded-lg cursor-pointer text-sm transition-colors ${
                   activeFolderId === undefined ? 'bg-blue-600/30 text-blue-300' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
                 }`}>
-                <span>📂</span>
+                <FolderOpenIcon className="w-4 h-4" />
                 <span className="flex-1">{tr('Tất cả')}</span>
               </div>
               <div onClick={() => setActiveFolderId(-1)}
@@ -987,7 +1006,7 @@ export default function LibraryPickerModal({
               className={`flex-1 overflow-y-auto p-4 transition-colors ${isDragOver ? 'bg-blue-900/20 border-2 border-dashed border-blue-500/50 rounded-lg' : ''}`}>
               {items.length === 0 && !loading && (
                 <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
-                  <span className="text-4xl mb-2">📂</span>
+                  <FolderOpenIcon className="size-9 mb-2 opacity-60" />
                   <p className="text-sm">{tr('Thư viện trống')}</p>
                   <p className="text-xs mt-1">{tr('Nhấn "Upload vào thư viện" để thêm file')}</p>
                 </div>
@@ -1066,7 +1085,7 @@ export default function LibraryPickerModal({
                         }`}>
                         {/*** Clip the video icon separately ***/}
                         <div className="absolute inset-0 overflow-hidden rounded-xl pointer-events-none">
-                          <div className="w-full h-full bg-muted flex items-center justify-center text-3xl">🎬</div>
+                          <div className="w-full h-full bg-muted flex items-center justify-center text-muted-foreground"><FilmIcon className="size-8" /></div>
                         </div>
 
                         {/*** Star favorite (top-left) ***/}
@@ -1153,7 +1172,7 @@ export default function LibraryPickerModal({
                 </div>
               )}
 
-              {loading && <div className="flex justify-center py-4"><span className="text-muted-foreground animate-pulse">{tr('⏳ Đang tải...')}</span></div>}
+              {loading && <div className="flex justify-center py-4"><span className="inline-flex items-center gap-2 text-muted-foreground"><Spinner size={3} />{tr('Đang tải...')}</span></div>}
               {hasMore && !loading && (
                 <button onClick={handleLoadMore} className="w-full py-3 text-sm text-muted-foreground hover:text-foreground transition-colors">{tr('Tải thêm...')}</button>
               )}
@@ -1196,7 +1215,7 @@ export default function LibraryPickerModal({
               style={{ top: menuPos.top, left: menuPos.left }} onClick={e => e.stopPropagation()}>
               <button onClick={() => { handleToggleFavorite(item.uuid, item.is_favorite); closeMenus(); }}
                 className="w-full text-left px-3 py-1.5 text-xs text-foreground hover:bg-muted flex items-center gap-2">
-                {item.is_favorite ? <>{trx('<0/> Bỏ yêu thích', { 0: <StarIcon className="w-3.5 h-3.5 inline" /> })}</> : tr('☆ Yêu thích')}
+                {item.is_favorite ? <>{trx('<0/> Bỏ yêu thích', { 0: <StarIcon className="w-3.5 h-3.5 inline" /> })}</> : <>{trx('<0/> Yêu thích', { 0: <StarIcon className="w-3.5 h-3.5 inline" /> })}</>}
               </button>
               <button onClick={() => { setMoveFolderTarget(item.uuid); setFolderPos(menuPos); setMenuTarget(null); setMenuPos(null); }}
                 className="w-full text-left px-3 py-1.5 text-xs text-foreground hover:bg-muted flex items-center gap-2">{trx('<0/> Chuyển đến thư mục →', { 0: <FolderIcon className="w-4 h-4 inline" /> })}

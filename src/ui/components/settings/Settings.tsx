@@ -16,13 +16,14 @@ import { showConfirm } from '../common/ConfirmDialog';
 import { extractApiError } from '@/lib/app/apiError';
 import {
   BellIcon, BookIcon, BriefcaseIcon, CheckIcon, ClipboardIcon, CloudIcon, FolderIcon, GlobeIcon, HardDriveIcon, MessageIcon,
-  MonitorIcon, MoonIcon, PaletteIcon, ShieldIcon, SunIcon, TagIcon, TerminalIcon, UserIcon, UsersIcon,
+  MonitorIcon, MoonIcon, PaletteIcon, PhoneIcon, ShieldIcon, SunIcon, TagIcon, TerminalIcon, UserIcon, UsersIcon,
 } from '../common/icons';
 import AppFontSetting from './appearance/AppFontSetting';
 import IntroductionSettings from './introduction/IntroductionSettings';
 import ChangelogSettings from './changelog/ChangelogSettings';
 import ConversationSettings from './conversation/ConversationSettings';
 import ChatSettings from './chat/ChatSettings';
+import CallSettings from './calls/CallSettings';
 import EmployeeSettings from './employees/EmployeeSettings';
 import WorkspaceSettings from './workspace/WorkspaceSettings';
 import ProxySettings from './proxy/ProxySettings';
@@ -40,12 +41,12 @@ import { loadSeenTabs, markTabSeen, SETTINGS_WATCHLIST, hasUnseenChangelog, mark
 import { Button, Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle, Select, Switch } from '@/components/ui';
 import { DesignSystemPage } from '@/components/ui/DesignSystemPage';
 import { Notice, PathText, SettingsPage, SettingsRow, SettingsSection } from './settingsUi';
-import { tr } from '../../../shared/i18n';
+import { tr, trc } from '../../../shared/i18n';
 import { useUiLanguages } from '@/hooks/i18n/useUiLanguages';
 import { trx } from '@/lib/i18n/trx';
 
 // 'chat' = Hội thoại (how chats look, anti-peeking, statuses sent); 'conversation' = Tin nhắn nhanh/Nhãn (its id predates the split).
-type SettingsTab = 'notifications' | 'accounts' | 'storage' | 'cloud' | 'chat' | 'conversation' | 'employees' | 'workspace' | 'introduction' | 'changelog' | 'appearance' | 'proxy' | 'security' | 'logs';
+type SettingsTab = 'notifications' | 'accounts' | 'storage' | 'cloud' | 'chat' | 'calls' | 'conversation' | 'employees' | 'workspace' | 'introduction' | 'changelog' | 'appearance' | 'proxy' | 'security' | 'logs';
 
 interface NavItem { id: SettingsTab; icon: React.ReactNode; label: string; requiredPerm?: string }
 
@@ -54,6 +55,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     label: tr('Chung'),
     items: [
       { id: 'chat',          icon: <MessageIcon className="w-4 h-4" />, label: tr('Hội thoại') },
+      { id: 'calls',         icon: <PhoneIcon className="w-4 h-4" />, label: tr('Cuộc gọi') },
       { id: 'conversation',  icon: <TagIcon className="w-4 h-4" />, label: tr('Tin nhắn nhanh/Nhãn') },
       { id: 'notifications', icon: <BellIcon className="w-4 h-4" />, label: tr('Thông báo') },
       { id: 'appearance',    icon: <PaletteIcon className="w-4 h-4" />, label: tr('Giao diện') },
@@ -63,8 +65,8 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: tr('Tài khoản & nhóm'),
     items: [
-      { id: 'accounts',  icon: <UserIcon className="w-4 h-4" />, label: tr('Tài khoản'), requiredPerm: 'settings_accounts' },
-      { id: 'employees', icon: <UsersIcon className="w-4 h-4" />, label: tr('Nhân viên'), requiredPerm: 'settings_employees' },
+      { id: 'accounts',  icon: <UserIcon className="w-4 h-4" />, label: trc('tên mục', 'Tài khoản'), requiredPerm: 'settings_accounts' },
+      { id: 'employees', icon: <UsersIcon className="w-4 h-4" />, label: trc('tên mục', 'Nhân viên'), requiredPerm: 'settings_employees' },
       { id: 'workspace', icon: <BriefcaseIcon className="w-4 h-4" />, label: tr('Workspace') },
     ],
   },
@@ -337,6 +339,7 @@ export default function Settings() {
           />
         )}
         {activeTab === 'chat' && <ChatSettings />}
+        {activeTab === 'calls' && <CallSettings />}
         {activeTab === 'conversation' && <ConversationSettings />}
         {activeTab === 'security' && <LockScreenSettings />}
         {activeTab === 'logs' && <LogViewer />}
@@ -454,7 +457,7 @@ export default function Settings() {
 /** Preview colors of each theme (fixed, so the "Tối" (Dark) card stays dark when the app is light, and vice versa). */
 const THEME_PREVIEW = {
   dark: { bg: '#131518', panel: '#1c1f25', line: '#373f49', primary: '#2f7bff' },
-  light: { bg: '#eceef3', panel: '#ffffff', line: '#dde1e7', primary: '#1f6bf2' },
+  light: { bg: '#e6e9ee', panel: '#f0f2f5', line: '#d6dbe2', primary: '#1f6bf2' },
 } as const;
 
 type ThemePreview = (typeof THEME_PREVIEW)[keyof typeof THEME_PREVIEW];
@@ -558,8 +561,8 @@ function AppearancePage() {
         </SettingsSection>
       )}
 
-      <SettingsSection title={tr('Chủ đề')} flush bodyClassName="p-4">
-        <div role="radiogroup" aria-label={tr('Chủ đề')} className="flex flex-wrap gap-3">
+      <SettingsSection title={trc('giao diện', 'Chủ đề')} flush bodyClassName="p-4">
+        <div role="radiogroup" aria-label={trc('giao diện', 'Chủ đề')} className="flex flex-wrap gap-3">
           <ThemeCard label={tr('Sáng')} icon={<SunIcon className="h-4 w-4" />} preview={THEME_PREVIEW.light}
             active={themeMode === 'light'} onSelect={() => setTheme('light')} />
           <ThemeCard label={tr('Tối')} icon={<MoonIcon className="h-4 w-4" />} preview={THEME_PREVIEW.dark}
@@ -719,7 +722,7 @@ function NotificationsPage() {
                 onClick={() => {
                   requestNotificationPermission().then(granted => {
                     if (!granted) { showNotification(tr('Cần cấp quyền thông báo'), 'warning'); return; }
-                    showDesktopNotification('Deplao', tr('Đây là thông báo thử nghiệm 🎉'));
+                    showDesktopNotification('Deplao', tr('Đây là thông báo thử nghiệm'));
                   });
                 }}>
                 {tr('Popup')}

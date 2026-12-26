@@ -482,6 +482,17 @@ class HttpClientService {
             return;
         }
 
+        // Zalo voip events relayed from the Boss: the employee main process runs its own call service/window (outgoing calls),
+        // then the event is still forwarded to the renderer (the relay contract requires a listener there; it is a no-op).
+        if (channel === 'event:zaloCall' && data?.zaloId && data?.event) {
+            try {
+                const CallService = require('../zalo/calls/ZaloCallService').default;
+                CallService.getInstance().onRemoteVoipEvent(String(data.zaloId), data.event, data.callSettings ?? null, data.peer ?? null, String(this.workspaceId || ''));
+            } catch (err: any) {
+                Logger.warn(`[HttpClientService] event:zaloCall error: ${err?.message || err}`);
+            }
+        }
+
         // Boss reports that the address (tunnel) changed: switch automatically if the saved address is exactly the old one; always notify the renderer
         if (channel === BOSS_URL_CHANGED_EVENT) {
             applyBossUrlAnnouncement(this.workspaceId, data);
@@ -544,8 +555,8 @@ class HttpClientService {
                 // Update DB (match by msg_id OR cli_msg_id when available)
                 if (msgId || cliMsgId) {
                     const updateFn = () => {
-                        if (msgId) db.setMessageHandledByEmployeeFlexible(data.zaloId, msgId, data.employee_id);
-                        if (cliMsgId && cliMsgId !== msgId) db.setMessageHandledByEmployeeFlexible(data.zaloId, cliMsgId, data.employee_id);
+                        if (msgId) db.setMessageHandledByEmployeeFlexible(data.zaloId, msgId, data.employee_id, threadId);
+                        if (cliMsgId && cliMsgId !== msgId) db.setMessageHandledByEmployeeFlexible(data.zaloId, cliMsgId, data.employee_id, threadId);
                     };
                     if (targetDbPath && targetDbPath !== activeDbPath) {
                         db.withDbPath(targetDbPath, updateFn);
@@ -947,7 +958,7 @@ class HttpClientService {
                     const empInfo = message.data?._employeeInfo;
                     const msgId = message.data?.msgId;
                     if (empInfo?.employee_id && msgId) {
-                        db.setMessageHandledByEmployeeFlexible(zaloId, String(msgId), empInfo.employee_id);
+                        db.setMessageHandledByEmployeeFlexible(zaloId, String(msgId), empInfo.employee_id, message.threadId);
                     }
                 });
                 Logger.log(`[HttpClientService] Saved relay message to ${targetDbPath} via withDbPath`);
@@ -958,7 +969,7 @@ class HttpClientService {
                 const empInfo = message.data?._employeeInfo;
                 const msgId = message.data?.msgId;
                 if (empInfo?.employee_id && msgId) {
-                    db.setMessageHandledByEmployeeFlexible(zaloId, String(msgId), empInfo.employee_id);
+                    db.setMessageHandledByEmployeeFlexible(zaloId, String(msgId), empInfo.employee_id, message.threadId);
                 }
                 Logger.log(`[HttpClientService] Saved relay message to active DB (our workspace)`);
             }

@@ -36,15 +36,18 @@ import {
     backfillPercent, dropRetiredIndexTable, ensureMessageSearchIndex, listRetiredIndexTables, MESSAGE_FTS_STATE_KEY,
     parseBackfillState, runMessageSearchBackfill,
 } from './search/messageSearchIndex';
+import { messageSearchIndexFilter, messageSearchListsFew, messageSearchRowFilter, type MessageSearchFilters } from './search/messageSearchFilters';
 import { whenStartupSettled } from '../../utils/startup/startupSettle';
 import { idleWaitReason, lastWakeOrStartAt, onSystemPower, systemIdleInfo } from '../../utils/startup/systemIdle';
 import { createCRMContactFilter, hasCRMContactFilters, type CRMContactFilters } from '../../shared/crm/crmContactFilters';
 import { campaignFlag, normalizeStopAfterFailures } from '../../shared/crm/campaignAutoStop';
 import { campaignInviteGroupIds, recipientForOtherAccount, withoutInviteGroups, type CopiedRecipient } from '../../shared/crm/campaignCopy';
+import { normalizeCampaignPhone } from '../../shared/crm/campaignPhones';
 import { mergeZaloReactionAliases, normalizeZaloReactionEmoji } from '../../shared/zalo/zaloReactions';
 import { zinstantPreviewText } from '../../shared/zalo/zaloZinstant';
 import { parseZaloReminderCard, withReminderFullTitle } from '../../shared/zalo/zaloReminderCard';
-import { contactReplyStateSql } from '../../shared/chat/replyState';
+import { contactReplyStateSql, personChatSql } from '../../shared/chat/replyState';
+import { contactLastOutgoingSql } from '../../shared/chat/lastOutgoing';
 import { isLinkableUrl, trimUrlEnd } from '../../shared/chat/urlText';
 import { ZALO_TTL_EXPIRY_GRACE_MS, isZaloTtlExpired } from '../../shared/zalo/zaloAutoDelete';
 import { TELEGRAM_TOP_MESSAGE_ID_SQL, telegramTopMessageIdParams } from './telegramTopMessage';
@@ -65,12 +68,10 @@ const readAll = (sql: string, params: any[] = []): ReadStep => ({ op: 'all', sql
 const readOne = (sql: string, params: any[] = []): ReadStep => ({ op: 'get', sql, params });
 
 /** Message search (searchMessagesPage): one page of matches. */
-export interface MessageSearchOptions {
+export interface MessageSearchOptions extends MessageSearchFilters {
     /** Accounts searched (the merged inbox searches all of its accounts). */
     ownerIds: string[];
     query: string;
-    /** Only this conversation (the search box of the chat window). */
-    threadId?: string;
     limit?: number;
     offset?: number;
 }
@@ -369,6 +370,7 @@ class DatabaseService {
             this.initialized = true;
             this.encryptStoredCredentials();
             this.repairZaloZinstantPreviewsOnce();
+            this.clearDefaultLabelEmojiOnce();
             this.repairNonZaloContactChannelsOnce();
             this.scheduleJxlImageRepair();
             this.scheduleRemotePinTrim();
@@ -505,6 +507,7 @@ class DatabaseService {
                 this.initErpSchema();
                 this.encryptStoredCredentials();
                 this.repairZaloZinstantPreviewsOnce();
+                this.clearDefaultLabelEmojiOnce();
                 this.repairNonZaloContactChannelsOnce();
             });
         }
@@ -641,6 +644,7 @@ class DatabaseService {
             this.initialized = true;
             this.encryptStoredCredentials();
             this.repairZaloZinstantPreviewsOnce();
+            this.clearDefaultLabelEmojiOnce();
             this.repairNonZaloContactChannelsOnce();
             this.scheduleJxlImageRepair();
             this.scheduleRemotePinTrim();
@@ -788,6 +792,12 @@ class DatabaseService {
             Logger.error(`[DatabaseService] Query error: ${err.message} | SQL: ${sql}`);
             return [];
         }
+    }
+
+    /** Like query(), but a failure reaches the caller: for reports, where a failed read must not look like "no data". */
+    public queryStrict<T>(sql: string, params: any[] = []): T[] {
+        if (!this.initialized || !currentDb()) throw new Error('Database is not ready');
+        return conn().prepare(sql).all(...params) as T[];
     }
 
     /**
@@ -1060,6 +1070,24 @@ class DatabaseService {
             );
         `);
 
+        // Local transcripts of voice messages / call recordings (AI transcription). Keyed by message id inside an
+        // account; the renderer reads them through the AI IPC and updates live on event:messageTranscript.
+        this.exec(`
+            CREATE TABLE IF NOT EXISTS message_transcripts (
+                owner_zalo_id TEXT NOT NULL,
+                msg_id TEXT NOT NULL,
+                thread_id TEXT,
+                text TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'done',
+                error TEXT,
+                language TEXT,
+                model TEXT,
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (owner_zalo_id, msg_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_message_transcripts_thread ON message_transcripts(owner_zalo_id, thread_id);
+        `);
+
 
         this.exec(`
             CREATE TABLE IF NOT EXISTS friends (
@@ -1233,7 +1261,7 @@ class DatabaseService {
                 owner_zalo_id TEXT NOT NULL,
                 name TEXT NOT NULL,
                 color TEXT NOT NULL DEFAULT '#3B82F6',
-                emoji TEXT NOT NULL DEFAULT '🏷️',
+                emoji TEXT NOT NULL DEFAULT '',
                 created_at INTEGER NOT NULL DEFAULT 0,
                 UNIQUE(owner_zalo_id, name)
             );
@@ -1325,6 +1353,8 @@ class DatabaseService {
         `);
         // The migration must run AFTER the table exists (a new DB would throw if ALTER runs before CREATE)
         try { this.exec(`ALTER TABLE crm_campaign_contacts ADD COLUMN phone TEXT NOT NULL DEFAULT ''`); } catch {}
+        // The recipient's own message (API / MCP): replaces the text of the campaign content for that person (shared/crm/campaignRecipientMessage)
+        try { this.exec(`ALTER TABLE crm_campaign_contacts ADD COLUMN custom_message TEXT NOT NULL DEFAULT ''`); } catch {}
 
         this.exec(`
             CREATE TABLE IF NOT EXISTS crm_send_log (
@@ -1357,7 +1387,7 @@ class DatabaseService {
                 name TEXT NOT NULL,
                 color TEXT NOT NULL DEFAULT '#3B82F6',
                 text_color TEXT NOT NULL DEFAULT '#FFFFFF',
-                emoji TEXT NOT NULL DEFAULT '🏷️',
+                emoji TEXT NOT NULL DEFAULT '',
                 page_ids TEXT NOT NULL DEFAULT '',
                 created_at INTEGER NOT NULL DEFAULT 0,
                 updated_at INTEGER NOT NULL DEFAULT 0
@@ -3336,6 +3366,17 @@ class DatabaseService {
         } catch (err: any) {
             Logger.warn(`[DatabaseService] messages.media_expired migration: ${err.message}`);
         }
+
+        // Messages an AI agent sent through MCP: the name of its connection (services/chat/agent/agentMarks).
+        try {
+            const messageCols = this.query<any>(`PRAGMA table_info(messages)`);
+            if (messageCols.length > 0 && !messageCols.some((column: any) => column.name === 'sent_by_agent')) {
+                conn().exec(`ALTER TABLE messages ADD COLUMN sent_by_agent TEXT DEFAULT NULL`);
+                Logger.log('[DatabaseService] Migration: added messages.sent_by_agent');
+            }
+        } catch (err: any) {
+            Logger.warn(`[DatabaseService] messages.sent_by_agent migration: ${err.message}`);
+        }
     }
 
     /**
@@ -4190,6 +4231,8 @@ class DatabaseService {
         this.run("DELETE FROM app_settings WHERE key = ?", [`media_auto_delete_${zaloId}`]);
         // Until when the account received messages (services/zalo/zaloOfflineGaps)
         this.run("DELETE FROM app_settings WHERE key = ?", [`zalo_live_mark:${zaloId}`]);
+        // Last read of a Telegram bot's command menu (services/telegram/bot/telegramBotMenu)
+        this.run("DELETE FROM app_settings WHERE key = ?", [`tgbot_menu_${zaloId}`]);
 
         // Last: hard-delete the account
         this.run('DELETE FROM accounts WHERE zalo_id = ?', [zaloId]);
@@ -4719,24 +4762,46 @@ class DatabaseService {
         }
     }
 
-    /** Mark a message as handled by employee - matches by msg_id OR cli_msg_id (fallback for ID mismatch) */
-    public setMessageHandledByEmployeeFlexible(ownerZaloId: string, msgId: string, employeeId: string): void {
+    /**
+     * Mark a message as handled by employee - matches by msg_id OR cli_msg_id (fallback for ID mismatch).
+     * `threadId`: a Telegram id is unique only within one chat (messageIdScope), without it a message of another chat could get the name.
+     */
+    public setMessageHandledByEmployeeFlexible(ownerZaloId: string, msgId: string, employeeId: string, threadId?: string): void {
         if (!this.initialized || !msgId || !employeeId) return;
         try {
+            const inChat = this.messageIdScope(ownerZaloId, msgId, threadId);
+            // Not found in that chat: any row with this id, except on Telegram, whose ids repeat in other chats
+            const scope = inChat.params.length ? inChat
+                : { sql: ` AND COALESCE(channel, 'zalo') NOT IN ('telegram_user', 'telegram_bot')`, params: [] as string[] };
             // OR `(msg_id = ? OR cli_msg_id = ?)` disables the index → scans all messages.
             // Split into 2 UPDATEs by index (equivalent: a row matching both ids is only written twice
             // with the same value, harmless).
             this.run(
-                `UPDATE messages SET handled_by_employee = ? WHERE owner_zalo_id = ? AND msg_id = ?`,
-                [employeeId, ownerZaloId, msgId]
+                `UPDATE messages SET handled_by_employee = ? WHERE owner_zalo_id = ? AND msg_id = ?${scope.sql}`,
+                [employeeId, ownerZaloId, msgId, ...scope.params]
             );
             this.run(
-                `UPDATE messages SET handled_by_employee = ? WHERE owner_zalo_id = ? AND cli_msg_id = ?`,
-                [employeeId, ownerZaloId, msgId]
+                `UPDATE messages SET handled_by_employee = ? WHERE owner_zalo_id = ? AND cli_msg_id = ?${scope.sql}`,
+                [employeeId, ownerZaloId, msgId, ...scope.params]
             );
         } catch (err: any) {
             Logger.warn(`[DatabaseService] setMessageHandledByEmployeeFlexible error: ${err.message}`);
         }
+    }
+
+    /**
+     * Messages an AI agent sent through MCP: `agent` (the name of its connection) is kept on each of them
+     * (services/chat/agent/agentMarks). Returns the ids that have no stored message yet.
+     */
+    public markMessagesSentByAgent(ownerZaloId: string, threadId: string, msgIds: string[], agent: string): string[] {
+        if (!this.initialized || !agent || !this.hasColumn('messages', 'sent_by_agent')) return [];
+        return msgIds.filter((msgId) => {
+            const scope = this.messageIdScope(ownerZaloId, msgId, threadId);
+            return this.runChanges(
+                `UPDATE messages SET sent_by_agent = ? WHERE owner_zalo_id = ? AND msg_id = ? AND is_sent = 1${scope.sql}`,
+                [agent, ownerZaloId, msgId, ...scope.params],
+            ) === 0;
+        });
     }
 
     /** Saves a system message (group event) to the DB */
@@ -4754,6 +4819,95 @@ class DatabaseService {
             );
         } catch (err: any) {
             Logger.error(`[DatabaseService] saveSystemMessage error: ${err.message}`);
+        }
+    }
+
+    /**
+     * Saves a local call recording message (a "system" row that is never sent to Zalo): the audio file stays on this
+     * machine, `local_paths.main` points at it (absolute, so employee media URLs resolve through /media/...).
+     */
+    public saveCallRecordingMessage(ownerZaloId: string, threadId: string, msgId: string, content: string, localPath: string, timestamp: number): void {
+        if (!this.initialized) return;
+        try {
+            this.run(
+                `INSERT OR IGNORE INTO messages
+                 (msg_id, cli_msg_id, owner_zalo_id, thread_id, thread_type, sender_id, content, msg_type, timestamp, is_sent, attachments, local_paths, status, quote_data)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                [msgId, null, ownerZaloId, threadId, 0, 'system', content, 'call.recording', timestamp, 0, '[]',
+                    JSON.stringify({ main: localPath }), 'received', null]
+            );
+            // The conversation preview shows the recording right away (only this machine's DB; the row is local).
+            this.updateContactLastMessage(ownerZaloId, threadId, 0, content, 'call.recording', timestamp, false);
+        } catch (err: any) {
+            Logger.error(`[DatabaseService] saveCallRecordingMessage error: ${err.message}`);
+        }
+    }
+
+    /** Removes a local call recording row (used by the "XOÁ" action of the recording bubble). */
+    public deleteCallRecordingMessage(ownerZaloId: string, msgId: string, threadId?: string): boolean {
+        if (!this.initialized) return false;
+        try {
+            const changes = threadId
+                ? this.runChanges('DELETE FROM messages WHERE owner_zalo_id = ? AND msg_id = ? AND thread_id = ?', [ownerZaloId, msgId, threadId])
+                : this.runChanges('DELETE FROM messages WHERE owner_zalo_id = ? AND msg_id = ?', [ownerZaloId, msgId]);
+            this.run('DELETE FROM message_transcripts WHERE owner_zalo_id = ? AND msg_id = ?', [ownerZaloId, msgId]);
+            return changes > 0;
+        } catch (err: any) {
+            Logger.error(`[DatabaseService] deleteCallRecordingMessage error: ${err.message}`);
+            return false;
+        }
+    }
+
+    /** Stored AI transcript of one message (voice message or call recording), or null. */
+    public getMessageTranscript(ownerZaloId: string, msgId: string): { text: string; status: string; error?: string; language?: string; model?: string; updated_at?: number } | null {
+        if (!this.initialized) return null;
+        try {
+            const row = this.queryOne<any>(
+                'SELECT text, status, error, language, model, updated_at FROM message_transcripts WHERE owner_zalo_id = ? AND msg_id = ?',
+                [ownerZaloId, msgId]
+            );
+            if (!row) return null;
+            return {
+                text: String(row.text || ''),
+                status: String(row.status || 'done'),
+                ...(row.error ? { error: String(row.error) } : {}),
+                ...(row.language ? { language: String(row.language) } : {}),
+                ...(row.model ? { model: String(row.model) } : {}),
+                updated_at: Number(row.updated_at) || 0,
+            };
+        } catch (err: any) {
+            Logger.warn(`[DatabaseService] getMessageTranscript error: ${err.message}`);
+            return null;
+        }
+    }
+
+    /** Stores a transcript (or its pending / error state) for one message. */
+    public setMessageTranscript(ownerZaloId: string, threadId: string, msgId: string, transcript: { text?: string; status?: string; error?: string; language?: string; model?: string }): void {
+        if (!this.initialized) return;
+        try {
+            this.run(
+                `INSERT INTO message_transcripts (owner_zalo_id, msg_id, thread_id, text, status, error, language, model, updated_at)
+                 VALUES (?,?,?,?,?,?,?,?,?)
+                 ON CONFLICT(owner_zalo_id, msg_id) DO UPDATE SET
+                   thread_id = excluded.thread_id,
+                   text = CASE WHEN excluded.text <> '' THEN excluded.text ELSE message_transcripts.text END,
+                   status = excluded.status,
+                   error = excluded.error,
+                   language = COALESCE(excluded.language, message_transcripts.language),
+                   model = COALESCE(excluded.model, message_transcripts.model),
+                   updated_at = excluded.updated_at`,
+                [
+                    ownerZaloId, msgId, threadId || null,
+                    String(transcript.text || ''),
+                    String(transcript.status || 'done'),
+                    transcript.error ?? null,
+                    transcript.language ?? null,
+                    transcript.model ?? null,
+                    Date.now(),
+                ]
+            );
+        } catch (err: any) {
+            Logger.error(`[DatabaseService] setMessageTranscript error: ${err.message}`);
         }
     }
 
@@ -5155,6 +5309,8 @@ class DatabaseService {
      *  - Up to MESSAGE_SEARCH_FULL_SORT_MAX matches (all accounts): every match is sorted by time, so paging shows all of them.
      *  - A very common word: only its MESSAGE_SEARCH_FTS_CANDIDATES newest rows by rowid are sorted (sorting 300k rows blocked
      *    the read worker for ~0.6 s).
+     *  - Filters (search/messageSearchFilters.ts): when they name a small part of the messages, those messages are listed from an
+     *    index first, so the newest matches are taken among them. Otherwise they are checked on the matches found.
      *  - FTS finds nothing in these accounts (a piece inside a word, "freeship" for "ship", an emoji): LIKE on the
      *    MESSAGE_SEARCH_RECENT_SCAN newest messages of each account, never the whole table (≈ 30 s on a real DB).
      */
@@ -5166,8 +5322,10 @@ class DatabaseService {
         if (!text || owners.length === 0) return empty;
         const limit = Math.min(MESSAGE_SEARCH_MAX_PAGE, Math.max(1, Math.floor(Number(opts.limit) || MESSAGE_SEARCH_LIMIT)));
         const offset = Math.min(MESSAGE_SEARCH_FTS_CANDIDATES, Math.max(0, Math.floor(Number(opts.offset) || 0)));
-        const threadId = opts.threadId ? String(opts.threadId) : '';
-        const scopeParams = threadId ? [...owners, threadId] : owners;
+        const indexFilter = messageSearchIndexFilter(opts);
+        const rowFilter = messageSearchRowFilter(opts, this.hasColumn('contacts', 'zalo_hidden'));
+        const rowScope = `${sqlAccountFilter('m.owner_zalo_id', owners)}${rowFilter.sql}`;
+        const rowScopeParams = [...owners, ...rowFilter.params];
         const indexingPercent: number | null = yield* this.messageSearchIndexingPlan();
         const page = (rows: any[]): MessageSearchPage => ({ rows: rows.slice(0, limit), hasMore: rows.length > limit, indexingPercent });
 
@@ -5176,28 +5334,43 @@ class DatabaseService {
             const counted: any = yield readOne('SELECT count(*) AS n FROM messages_fts WHERE messages_fts MATCH ?', [ftsQuery]);
             const matches = Number(counted?.n) || 0;
             if (matches > 0) {
-                const scope = `${sqlAccountFilter('m.owner_zalo_id', owners)}${threadId ? ' AND m.thread_id = ?' : ''}`;
-                const ftsScope = `${sqlAccountFilter('owner_zalo_id', owners)}${threadId ? ' AND thread_id = ?' : ''}`;
-                const sql = matches <= MESSAGE_SEARCH_FULL_SORT_MAX
-                    ? `SELECT m.*, f.body AS search_text FROM messages_fts AS f JOIN messages AS m ON m.rowid = f.rowid
-                       WHERE messages_fts MATCH ? AND ${scope}
-                       ORDER BY m.timestamp DESC, m.rowid DESC LIMIT ? OFFSET ?`
-                    : `SELECT m.*, f.body AS search_text FROM messages_fts AS f JOIN messages AS m ON m.rowid = f.rowid
-                       WHERE f.rowid IN (
-                           SELECT rowid FROM messages_fts WHERE messages_fts MATCH ? AND ${ftsScope}
-                           ORDER BY rowid DESC LIMIT ${MESSAGE_SEARCH_FTS_CANDIDATES})
-                         AND ${scope}
-                       ORDER BY m.timestamp DESC, m.rowid DESC LIMIT ? OFFSET ?`;
-                const params = matches <= MESSAGE_SEARCH_FULL_SORT_MAX
-                    ? [ftsQuery, ...scopeParams, limit + 1, offset]
-                    : [ftsQuery, ...scopeParams, ...scopeParams, limit + 1, offset];
-                const rows: any[] = yield readAll(sql, params);
+                const few = matches <= MESSAGE_SEARCH_FULL_SORT_MAX;
+                const listFirst = matches > MESSAGE_SEARCH_FTS_CANDIDATES
+                    && (messageSearchListsFew(opts) || (!few && !!opts.toTs));
+                // `+rowid`: without the plus SQLite asks the word index once per listed message (> 6 s on a real DB) instead of
+                // checking each match against the list
+                const candidateScope = listFirst
+                    ? `+rowid IN (SELECT rowid FROM messages WHERE ${sqlAccountFilter('owner_zalo_id', owners)}${indexFilter.sql})`
+                    : sqlAccountFilter('owner_zalo_id', owners);
+                const candidateParams = listFirst ? [...owners, ...indexFilter.params] : owners;
+                const readMatches = (candidates: number, size: number, skip: number): ReadStep => (few && !listFirst
+                    ? readAll(
+                        `SELECT m.*, f.body AS search_text FROM messages_fts AS f JOIN messages AS m ON m.rowid = f.rowid
+                         WHERE messages_fts MATCH ? AND ${rowScope}
+                         ORDER BY m.timestamp DESC, m.rowid DESC LIMIT ? OFFSET ?`,
+                        [ftsQuery, ...rowScopeParams, size, skip])
+                    : readAll(
+                        `SELECT m.*, f.body AS search_text FROM messages_fts AS f JOIN messages AS m ON m.rowid = f.rowid
+                         WHERE f.rowid IN (
+                             SELECT rowid FROM messages_fts WHERE messages_fts MATCH ? AND ${candidateScope}
+                             ORDER BY rowid DESC LIMIT ${candidates})
+                           AND ${rowScope}
+                         ORDER BY m.timestamp DESC, m.rowid DESC LIMIT ? OFFSET ?`,
+                        [ftsQuery, ...candidateParams, ...rowScopeParams, size, skip]));
+                // A filter checked on the rows can leave too few of the newest matches: then look at more of them
+                const rowsFiltered = !!opts.sender || (!!opts.threadType && !listFirst);
+                const steps = few ? [MESSAGE_SEARCH_FULL_SORT_MAX]
+                    : rowsFiltered ? [MESSAGE_SEARCH_FTS_CANDIDATES, MESSAGE_SEARCH_FULL_SORT_MAX]
+                    : [MESSAGE_SEARCH_FTS_CANDIDATES];
+                let rows: any[] = [];
+                for (const candidates of steps) {
+                    rows = yield readMatches(candidates, limit + 1, offset);
+                    if (rows.length > limit) break;
+                }
                 if (rows.length > 0) return page(rows);
                 if (offset > 0) {
                     // Past the last FTS page; LIKE pages only when the first page came from LIKE as well
-                    const first: any[] = yield readAll(sql, matches <= MESSAGE_SEARCH_FULL_SORT_MAX
-                        ? [ftsQuery, ...scopeParams, 1, 0]
-                        : [ftsQuery, ...scopeParams, ...scopeParams, 1, 0]);
+                    const first: any[] = yield readMatches(steps[steps.length - 1], 1, 0);
                     if (first.length > 0) return page([]);
                 }
             }
@@ -5210,11 +5383,11 @@ class DatabaseService {
         for (const owner of owners) {
             const rows: any[] = yield readAll(
                 `SELECT m.*, ${body} AS search_text FROM (
-                     SELECT * FROM messages WHERE owner_zalo_id = ?${threadId ? ' AND thread_id = ?' : ''}
+                     SELECT * FROM messages WHERE owner_zalo_id = ?${indexFilter.sql}
                      ORDER BY timestamp DESC LIMIT ${MESSAGE_SEARCH_RECENT_SCAN}
-                 ) AS m WHERE ${body} LIKE ? ESCAPE '\\'
+                 ) AS m WHERE ${body} LIKE ? ESCAPE '\\'${rowFilter.sql}
                  ORDER BY m.timestamp DESC LIMIT ?`,
-                [owner, ...(threadId ? [threadId] : []), like, offset + limit + 1]
+                [owner, ...indexFilter.params, like, ...rowFilter.params, offset + limit + 1]
             );
             found.push(...rows);
         }
@@ -5259,7 +5432,7 @@ class DatabaseService {
         if (!this.initialized) return [];
         // is_replied as in getContactsFiltered: places that reload the whole contact list (sync, startup) do not lose the state
         return this.query<Contact>(
-            `SELECT contacts.*, ${this.replyStateColumnSql()} AS is_replied FROM contacts WHERE owner_zalo_id = ?${this.notUpgradedGroupSql()} ORDER BY last_message_time DESC`,
+            `SELECT contacts.*, ${this.replyStateColumnSql()} AS is_replied, ${this.lastOutgoingColumnSql()} AS last_outgoing FROM contacts WHERE owner_zalo_id = ?${this.notUpgradedGroupSql()} ORDER BY last_message_time DESC`,
             [ownerZaloId]
         );
     }
@@ -5312,6 +5485,11 @@ class DatabaseService {
      */
     public replyStateColumnSql(): string {
         return contactReplyStateSql('contacts', this.hasColumn('contacts', 'reply_marked_at'));
+    }
+
+    /** SQL column last_outgoing ('<timestamp ms>:<msg_id>' when the latest real message is mine on receipt channels). */
+    public lastOutgoingColumnSql(): string {
+        return contactLastOutgoingSql('contacts');
     }
 
     /** Whether the column exists in the table of the DB in use - remembered per connection (the main DB and the secondary DB of withDbPath differ). */
@@ -5398,11 +5576,23 @@ class DatabaseService {
         contactType?: 'user' | 'group';
         /** Only these conversations (e.g. pinned conversations on a later page, not loaded yet), max 200. */
         contactIds?: string[];
+        /** Leaves out the conversations hidden with a PIN on Zalo (AI agents never see them). */
+        excludeHidden?: boolean;
         /** 1:1 conversations whose real newest message is from the other person (the "Chưa trả lời" (Not replied) filter). */
         unrepliedOnly?: boolean;
         /** Last message within a time range (ms, already computed from the renderer's local date and time). */
         fromTs?: number;
         toTs?: number;
+        /** "Có ghi chú" (Has notes): conversations with a Deplao note (crm_notes), optionally written within a time range (ms). */
+        notesOnly?: boolean;
+        notesFromTs?: number;
+        notesToTs?: number;
+        /** Unread conversations with an @mention (IFNULL(has_mention, 0) = 1 AND unread_count > 0). */
+        mentionsOnly?: boolean;
+        /** "Có lịch hẹn" (Has appointments): conversations linked to an erp_calendar_events row, optionally overlapping the window (ms). */
+        appointmentsOnly?: boolean;
+        appointmentsFromTs?: number;
+        appointmentsToTs?: number;
         /** Local label filter (local_label_threads): conversations with these labels, 'any' (default) or 'all' of them. */
         localLabelIds?: number[];
         labelMode?: 'all' | 'any';
@@ -5459,6 +5649,9 @@ class DatabaseService {
             conditions.push(`contact_id IN (${ids.map(() => '?').join(', ')})`);
             params.push(...ids);
         }
+        if (opts?.excludeHidden && this.hasColumn('contacts', 'zalo_hidden')) {
+            conditions.push('COALESCE(zalo_hidden, 0) != 1');
+        }
         const fromTs = Number(opts?.fromTs);
         if (Number.isFinite(fromTs) && fromTs > 0) {
             conditions.push(`${CONTACT_LAST_MS_SQL} >= ?`);
@@ -5470,7 +5663,46 @@ class DatabaseService {
             params.push(Math.floor(toTs));
         }
         if (opts?.unrepliedOnly) {
-            conditions.push("(contact_type IS NULL OR contact_type != 'group')");
+            conditions.push(personChatSql(this.hasColumn('contacts', 'is_cov_bot')));
+        }
+        if (opts?.notesOnly) {
+            // Notes are few: the account's matching note conversations first (idx_crm_notes), then those contacts.
+            const noteConditions = ['owner_zalo_id = ?'];
+            const noteParams: any[] = [ownerZaloId];
+            const notesFrom = Number(opts.notesFromTs);
+            if (Number.isFinite(notesFrom) && notesFrom > 0) {
+                noteConditions.push('created_at >= ?');
+                noteParams.push(Math.floor(notesFrom));
+            }
+            const notesTo = Number(opts.notesToTs);
+            if (Number.isFinite(notesTo) && notesTo > 0) {
+                noteConditions.push('created_at <= ?');
+                noteParams.push(Math.floor(notesTo));
+            }
+            conditions.push(`contact_id IN (SELECT contact_id FROM crm_notes WHERE ${noteConditions.join(' AND ')})`);
+            params.push(...noteParams);
+        }
+        if (opts?.mentionsOnly) {
+            conditions.push('IFNULL(has_mention, 0) = 1 AND unread_count > 0');
+        }
+        if (opts?.appointmentsOnly) {
+            const apptConditions = [
+                "linked_contact_id IS NOT NULL AND linked_contact_id != ''",
+                "(linked_account_id IS NULL OR linked_account_id = '' OR linked_account_id = ?)",
+            ];
+            const apptParams: any[] = [ownerZaloId];
+            const apptFrom = Number(opts.appointmentsFromTs);
+            if (Number.isFinite(apptFrom) && apptFrom > 0) {
+                apptConditions.push('end_at >= ?');
+                apptParams.push(Math.floor(apptFrom));
+            }
+            const apptTo = Number(opts.appointmentsToTs);
+            if (Number.isFinite(apptTo) && apptTo > 0) {
+                apptConditions.push('start_at <= ?');
+                apptParams.push(Math.floor(apptTo));
+            }
+            conditions.push(`contact_id IN (SELECT linked_contact_id FROM erp_calendar_events WHERE ${apptConditions.join(' AND ')})`);
+            params.push(...apptParams);
         }
         const labelIds = Array.isArray(opts?.localLabelIds)
             ? [...new Set(opts!.localLabelIds.map(Number).filter(n => Number.isInteger(n) && n > 0))].slice(0, 200)
@@ -5510,7 +5742,7 @@ class DatabaseService {
         if (limit > 0) params.push(limit, offset);
         // is_replied: replied / not replied based on the real newest message (shared/chat/replyState), computed here so the list is correct
         // on app open (previously kept only in memory, lost after a restart)
-        const select = `SELECT contacts.*, ${this.replyStateColumnSql()} AS is_replied FROM contacts WHERE ${where}`;
+        const select = `SELECT contacts.*, ${this.replyStateColumnSql()} AS is_replied, ${this.lastOutgoingColumnSql()} AS last_outgoing FROM contacts WHERE ${where}`;
         return yield readAll(
             opts?.unrepliedOnly
                 ? `SELECT * FROM (${select}) WHERE is_replied = 0 ORDER BY last_message_time DESC${pagination}`
@@ -5640,18 +5872,24 @@ class DatabaseService {
         return true;
     }
 
+    /** Conversations of an account hidden by PIN on Zalo. */
+    public getHiddenContactIds(ownerZaloId: string): string[] {
+        if (!this.initialized || !this.hasColumn('contacts', 'zalo_hidden')) return [];
+        return this.query<{ contact_id: string }>(
+            'SELECT contact_id FROM contacts WHERE owner_zalo_id = ? AND zalo_hidden = 1', [ownerZaloId],
+        ).map(row => String(row.contact_id));
+    }
+
     /** Replaces the whole list of hidden conversations of an account (getHiddenConversations); returns the conversations whose value changed. */
     public replaceContactHidden(ownerZaloId: string, hiddenIds: ReadonlySet<string>): Array<{ contactId: string; hidden: boolean }> {
         if (!this.initialized || !this.hasColumn('contacts', 'zalo_hidden')) return [];
         const changed: Array<{ contactId: string; hidden: boolean }> = [];
-        const current = this.query<{ contact_id: string }>(
-            'SELECT contact_id FROM contacts WHERE owner_zalo_id = ? AND zalo_hidden = 1', [ownerZaloId],
-        );
+        const current = this.getHiddenContactIds(ownerZaloId);
         conn().transaction(() => {
-            for (const row of current) {
-                if (hiddenIds.has(row.contact_id)) continue;
-                this.run('UPDATE contacts SET zalo_hidden = 0 WHERE owner_zalo_id = ? AND contact_id = ?', [ownerZaloId, row.contact_id]);
-                changed.push({ contactId: row.contact_id, hidden: false });
+            for (const contactId of current) {
+                if (hiddenIds.has(contactId)) continue;
+                this.run('UPDATE contacts SET zalo_hidden = 0 WHERE owner_zalo_id = ? AND contact_id = ?', [ownerZaloId, contactId]);
+                changed.push({ contactId, hidden: false });
             }
             for (const contactId of hiddenIds) {
                 if (this.setContactHidden(ownerZaloId, contactId, true)) changed.push({ contactId, hidden: true });
@@ -5821,6 +6059,7 @@ class DatabaseService {
         const mt = (msgType || '').toLowerCase();
 
         // ── Explicit type checks (fast path, no JSON parse needed) ──────────
+        if (mt === 'call.recording') return tr('🎙 Ghi âm cuộc gọi');
         if (mt.includes('call')) return tr('📞 Cuộc gọi');
         if (mt === 'chat.voice' || mt.includes('voice') || mt.includes('audio')) return tr('🎙 Tin nhắn thoại');
         if (mt === 'chat.sticker' || mt.includes('sticker')) return tr('🎭 Nhãn dán');
@@ -6261,6 +6500,22 @@ class DatabaseService {
      * Messages saved before `normalizeZaloPhotoContent` existed still have `.jxl` image URLs (Chromium cannot display them) →
      * switch to the JPG URL and drop the downloaded `.jxl` file. Runs in the background after the DB opens, in id ranges.
      */
+    /**
+     * Labels used to get 🏷️ when they had no emoji of their own (new labels, Zalo labels copied in when an account is
+     * added). Labels now show an emoji only when the user picks one: clear that old default once per DB.
+     */
+    private clearDefaultLabelEmojiOnce(): void {
+        const key = 'clear_default_label_emoji_v1';
+        try {
+            if (this.getSetting(key) === '1') return;
+            this.run(`UPDATE local_labels SET emoji = '', updated_at = ? WHERE emoji IN ('🏷️', '🏷')`, [Date.now()]);
+            this.run(`UPDATE crm_tags SET emoji = '' WHERE emoji IN ('🏷️', '🏷')`);
+            this.setSetting(key, '1');
+        } catch (err: any) {
+            Logger.warn(`[DatabaseService] clearDefaultLabelEmojiOnce: ${err?.message}`);
+        }
+    }
+
     /**
      * Official Account conversations whose last message is a zinstant news / notification (chat.webcontent / .v2): the old copies stored
      * last_message "[Đính kèm]" (Attachment) → the OA's text ("📢 …"). Runs once per DB; new messages already have the right preview when saved.
@@ -7545,6 +7800,25 @@ class DatabaseService {
     }
 
     /**
+     * WHERE part of an accent- and case-insensitive search over SQL text expressions (deplao_fold), word by word in any order:
+     * every word has to appear in at least one of them. "bảng giá" finds "bang-gia-2026.jpg". null = no word to look for.
+     */
+    public foldedWordsSql(search: string, columns: readonly string[]): { sql: string; params: string[] } | null {
+        const words = foldSearchText(search).split(/\s+/).filter(Boolean).slice(0, 8);
+        if (words.length === 0 || columns.length === 0) return null;
+        this.ensureFoldFunction();
+        const params: string[] = [];
+        const groups = words.map((word) => {
+            const pattern = `%${escapeLikePattern(word)}%`;
+            return `(${columns.map((column) => {
+                params.push(pattern);
+                return `deplao_fold(${column}) LIKE ? ESCAPE '\\'`;
+            }).join(' OR ')})`;
+        });
+        return { sql: `(${groups.join(' AND ')})`, params };
+    }
+
+    /**
      * Search forms of one typed word that looks like a phone number (digits, optional leading +): the word itself plus the
      * other notation, 0xxxxxxxxx <-> 84xxxxxxxxx (+84 counts as 84). Any other word returns just itself.
      */
@@ -8064,6 +8338,7 @@ class DatabaseService {
             keyword: r.keyword,
             title: r.title,
             media: r.media_json ? JSON.parse(r.media_json) : null,
+            isActive: (r.is_active ?? 1) === 1,
             createdAt: r.created_at,
             updatedAt: r.updated_at,
         }));
@@ -8309,7 +8584,7 @@ class DatabaseService {
                         label.name,
                         label.color,
                         tc,
-                        label.emoji,
+                        label.emoji || '',
                         label.pageIds,
                         label.isActive ?? null,
                         label.sortOrder ?? null,
@@ -8328,7 +8603,7 @@ class DatabaseService {
                         label.name,
                         label.color,
                         tc,
-                        label.emoji,
+                        label.emoji || '',
                         label.pageIds,
                         label.isActive ?? 1,
                         label.sortOrder ?? 0,
@@ -8773,7 +9048,9 @@ class DatabaseService {
             if (opts.includeContacts) {
                 const wanted = opts.contactIds && opts.contactIds.length > 0 ? new Set(opts.contactIds.map(String)) : null;
                 const rows = this.getCampaignContacts(campaignId).filter((c) => !wanted || wanted.has(String(c.contact_id)));
-                ownRecipients = rows.map((c) => ({ contactId: c.contact_id ?? '', displayName: c.display_name ?? '', avatar: c.avatar ?? '', phone: c.phone ?? '' }));
+                ownRecipients = rows.map((c) => ({
+                    contactId: c.contact_id ?? '', displayName: c.display_name ?? '', avatar: c.avatar ?? '', phone: c.phone ?? '', message: c.custom_message ?? '',
+                }));
                 otherRecipients = rows.flatMap((c) => recipientForOtherAccount(c, !!opts.canLookUpPhone) ?? []);
             }
         } catch (err: any) { Logger.error(`[DB] cloneCRMCampaign: ${err.message}`); return none(); }
@@ -8797,14 +9074,14 @@ class DatabaseService {
                     if (!newId) throw new Error('saveCRMCampaign returned 0');
                     let contacts = 0;
                     if (recipients.length > 0) {
-                        // Every copied recipient starts again as pending; the phone travels too (send log, re-copy to another account)
+                        // Every copied recipient starts again as pending; the phone and the own message travel too (send log, re-copy to another account)
                         const stmt = conn().prepare(
                             `INSERT OR IGNORE INTO crm_campaign_contacts
-                             (campaign_id, owner_zalo_id, contact_id, display_name, avatar, phone, status, sent_at, retry_count, error)
-                             VALUES (?,?,?,?,?,?,'pending',0,0,'')`
+                             (campaign_id, owner_zalo_id, contact_id, display_name, avatar, phone, custom_message, status, sent_at, retry_count, error)
+                             VALUES (?,?,?,?,?,?,?,'pending',0,0,'')`
                         );
                         for (const r of recipients) {
-                            contacts += Number(stmt.run(newId, ownerZaloId, r.contactId, r.displayName, r.avatar, r.phone).changes) || 0;
+                            contacts += Number(stmt.run(newId, ownerZaloId, r.contactId, r.displayName, r.avatar, r.phone, r.message || '').changes) || 0;
                         }
                         Logger.log(`[DB] cloneCRMCampaign: copied ${contacts} contacts to campaign ${newId}${otherAccount ? ' (other account)' : ''}`);
                     }
@@ -8814,17 +9091,106 @@ class DatabaseService {
         });
     }
 
-    public addCampaignContacts(campaignId: number, ownerZaloId: string, contacts: Array<{ contactId: string; displayName?: string; avatar?: string; phone?: string }>): void {
-        if (!this.initialized || !contacts.length) return;
+    /**
+     * Adds recipients to a campaign. `message` is the recipient's own text (shared/crm/campaignRecipientMessage).
+     * A "phone:<number>" recipient that is already a chat of this account (the same number in contacts or friends, in the channel's
+     * form) is added as that chat, so the number is not looked up again when sending. A recipient already in the campaign (same id,
+     * or same number) is not added twice; when it is still waiting and comes with a message, its message is replaced (an agent fixing
+     * one line). Returns how many were added, how many waiting recipients got a new message, and how many numbers matched a chat.
+     */
+    public addCampaignContacts(
+        campaignId: number,
+        ownerZaloId: string,
+        contacts: Array<{ contactId: string; displayName?: string; avatar?: string; phone?: string; message?: string }>,
+    ): { added: number; updated: number; matched: number } {
+        const result = { added: 0, updated: 0, matched: 0 };
+        if (!this.initialized || !contacts.length) return result;
         try {
-            const stmt = conn().prepare(
-                `INSERT OR IGNORE INTO crm_campaign_contacts (campaign_id, owner_zalo_id, contact_id, display_name, avatar, phone, status, sent_at, retry_count, error) VALUES (?,?,?,?,?,?,'pending',0,0,'')`
-            );
-            for (const c of contacts) {
-                stmt.run(campaignId, ownerZaloId, c.contactId, c.displayName || '', c.avatar || '', c.phone || '');
+            const channel = this.getAccountChannel(ownerZaloId) || this.getCRMCampaign(campaignId)?.channel || 'zalo';
+            const hasPhones = contacts.some((c) => String(c?.contactId ?? '').startsWith('phone:'));
+            const chats = hasPhones ? this.chatsByPhone(ownerZaloId, channel) : null;
+            // Numbers already in this campaign → their row (a "phone:" row, or one resolved to a chat that kept its number)
+            const inCampaign = new Map<string, string>();
+            if (hasPhones) {
+                for (const row of this.query<{ contact_id: string; phone: string }>(
+                    `SELECT contact_id, phone FROM crm_campaign_contacts WHERE campaign_id=?`, [campaignId],
+                )) {
+                    const id = String(row.contact_id || '');
+                    const key = normalizeCampaignPhone(String(row.phone || '') || (id.startsWith('phone:') ? id.slice(6) : ''), channel);
+                    if (key && !inCampaign.has(key)) inCampaign.set(key, id);
+                }
             }
+            const insert = conn().prepare(
+                `INSERT OR IGNORE INTO crm_campaign_contacts (campaign_id, owner_zalo_id, contact_id, display_name, avatar, phone, custom_message, status, sent_at, retry_count, error) VALUES (?,?,?,?,?,?,?,'pending',0,0,'')`
+            );
+            const setMessage = conn().prepare(
+                `UPDATE crm_campaign_contacts SET custom_message=? WHERE campaign_id=? AND contact_id=? AND status='pending'`
+            );
+            this.transaction(() => {
+                for (const c of contacts) {
+                    let contactId = String(c?.contactId ?? '').trim();
+                    if (!contactId) continue;
+                    let displayName = c.displayName || '';
+                    let avatar = c.avatar || '';
+                    let phone = c.phone || '';
+                    const message = typeof c.message === 'string' && c.message.trim() ? c.message : '';
+                    let number = '';
+                    let matchedChat = false;
+                    if (contactId.startsWith('phone:')) {
+                        number = normalizeCampaignPhone(contactId.slice(6) || phone, channel);
+                        if (number) {
+                            phone = number;
+                            const already = inCampaign.get(number);
+                            const chat = already ? undefined : chats?.get(number);
+                            if (already) contactId = already;
+                            else if (chat) {
+                                contactId = chat.contactId;
+                                if (!displayName || displayName === number) displayName = chat.name || number;
+                                avatar = avatar || chat.avatar;
+                                matchedChat = true;
+                            } else contactId = `phone:${number}`;
+                        }
+                    }
+                    if (Number(insert.run(campaignId, ownerZaloId, contactId, displayName, avatar, phone, message).changes) > 0) {
+                        result.added++;
+                        if (matchedChat) result.matched++;
+                        // A chat added with its number counts as that number too: a "phone:" row for it later in the list is the same person
+                        const key = number || (hasPhones ? normalizeCampaignPhone(phone, channel) : '');
+                        if (key && !inCampaign.has(key)) inCampaign.set(key, contactId);
+                    } else if (message) {
+                        result.updated += Number(setMessage.run(message, campaignId, contactId).changes) || 0;
+                    }
+                }
+            });
             this.save();
-        } catch (err: any) { Logger.error(`[DB] addCampaignContacts: ${err.message}`); }
+        } catch (err: any) {
+            // The transaction rolled back, so nothing was added: tell the caller instead of reporting counts that did not happen
+            Logger.error(`[DB] addCampaignContacts: ${err.message}`);
+            throw err;
+        }
+        return result;
+    }
+
+    /** 1-1 chats of an account by phone number in the channel's form (campaign "phone:" recipients): contacts first, then friends. */
+    private chatsByPhone(ownerZaloId: string, channel: string): Map<string, { contactId: string; name: string; avatar: string }> {
+        const chats = new Map<string, { contactId: string; name: string; avatar: string }>();
+        const add = (rows: Array<{ id?: string; name?: string; avatar?: string; phone?: string }>) => {
+            for (const row of rows) {
+                const key = normalizeCampaignPhone(row.phone, channel);
+                if (!key || !row.id || chats.has(key)) continue;
+                chats.set(key, { contactId: String(row.id), name: String(row.name || ''), avatar: String(row.avatar || '') });
+            }
+        };
+        add(this.query(
+            `SELECT contact_id AS id, COALESCE(NULLIF(alias, ''), display_name) AS name, avatar_url AS avatar, phone
+             FROM contacts WHERE owner_zalo_id=? AND COALESCE(contact_type, 'user') <> 'group' AND phone IS NOT NULL AND phone <> ''`,
+            [ownerZaloId],
+        ));
+        add(this.query(
+            `SELECT user_id AS id, display_name AS name, avatar, phone FROM friends WHERE owner_zalo_id=? AND phone IS NOT NULL AND phone <> ''`,
+            [ownerZaloId],
+        ));
+        return chats;
     }
 
     public getCampaignContacts(campaignId: number): CRMCampaignContact[] {
@@ -9114,6 +9480,8 @@ class DatabaseService {
         limit?: number; offset?: number;
         /** Label / Has phone / Has note / Gender / Birthday, filtered before paging (shared/crm/crmContactFilters) */
         filters?: CRMContactFilters;
+        /** Leaves out the conversations hidden with a PIN on Zalo (AI agents never see them). */
+        excludeHidden?: boolean;
     } = {}): { contacts: any[]; total: number } {
         if (!this.initialized) return { contacts: [], total: 0 };
         try {
@@ -9197,6 +9565,11 @@ class DatabaseService {
                     // Legacy non_friend single type
                     all = all.filter((c: any) => c.is_friend !== 1 && c.contact_type !== 'group');
                 }
+            }
+
+            if (opts.excludeHidden) {
+                const hidden = new Set(this.getHiddenContactIds(ownerZaloId));
+                if (hidden.size > 0) all = all.filter(c => !hidden.has(String(c.contact_id)));
             }
 
             // Apply search filter
@@ -9625,7 +9998,7 @@ class DatabaseService {
             ).map((r: any) => ({
                 labelId: r.label_id,
                 name: r.name || tr('Không tên'),
-                emoji: r.emoji || '🏷️',
+                emoji: r.emoji || '',
                 color: r.color || '#3B82F6',
                 count: r.cnt,
             }));
@@ -9641,7 +10014,7 @@ class DatabaseService {
                 [zaloId, sinceTs, untilTs]
             ).map((r: any) => ({
                 labelName: r.label_name || tr('Không tên'),
-                emoji: r.emoji || '🏷️',
+                emoji: r.emoji || '',
                 color: r.color || '#3B82F6',
                 threadId: r.thread_id,
                 createdAt: r.created_at,
@@ -10208,31 +10581,6 @@ class DatabaseService {
         } catch (err: any) {
             Logger.error(`[DB] cloneWorkflow: ${err.message}`);
             return null;
-        }
-    }
-
-    /**
-     * Clones all workflows of sourceZaloId to targetZaloId.
-     * Returns the number of workflows cloned.
-     */
-    public cloneAllWorkflows(sourceZaloId: string, targetZaloId: string): number {
-        if (!this.initialized) return 0;
-        try {
-            const all = this.getWorkflows();
-            // Get the workflows whose page_ids contain sourceZaloId
-            const matching = all.filter(r => {
-                const ids = (r.page_ids || '').split(',').filter(Boolean);
-                return ids.includes(sourceZaloId);
-            });
-            let count = 0;
-            for (const wf of matching) {
-                const cloned = this.cloneWorkflow(wf.id, targetZaloId);
-                if (cloned) count++;
-            }
-            return count;
-        } catch (err: any) {
-            Logger.error(`[DB] cloneAllWorkflows: ${err.message}`);
-            return 0;
         }
     }
 

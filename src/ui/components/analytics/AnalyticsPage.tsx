@@ -18,7 +18,7 @@ import {
 } from '@/components/ui';
 import EmployeeAnalyticsTab from './EmployeeAnalyticsTab';
 import PageLoading from '@/components/common/PageLoading';
-import { ActivityIcon, AlertIcon, AwardIcon, BarChartIcon, BotIcon, BrainIcon, CalendarIcon, CampaignIcon, ChartIcon, ChatIcon, CheckIcon, ClipboardIcon, ClipboardListIcon, ClockIcon, CloseIcon, InboxIcon, InfoIcon, LightningIcon, MailIcon, MessageIcon, PieChartIcon, RocketIcon, SearchIcon, SendIcon, StarIcon, SunIcon, TagIcon, TrendingUpIcon, UserCheckIcon, UserIcon, UsersIcon } from '@/components/common/icons';
+import { ActivityIcon, AlertIcon, AwardIcon, BarChartIcon, BotIcon, BrainIcon, CalendarIcon, CampaignIcon, ChartIcon, ChatIcon, CheckIcon, ClipboardIcon, ClipboardListIcon, ClockIcon, CloseIcon, HashIcon, HistoryIcon, InboxIcon, InfoIcon, LightningIcon, MailIcon, MessageIcon, PauseIcon, PieChartIcon, PlayIcon, RocketIcon, SearchIcon, SendIcon, StarIcon, SunIcon, TagIcon, TrendingUpIcon, UserCheckIcon, UserIcon, UsersIcon } from '@/components/common/icons';
 import { resolveAnalyticsRange, toLocalDateInput } from '@/lib/analytics/analyticsRange';
 import {
   ANALYTICS_ACCOUNTS_STORAGE_KEY, isAllAccounts, parseStoredAccountSelection, resolveSelectedAccounts,
@@ -35,7 +35,7 @@ import {
 } from '@/lib/analytics/mergeAnalytics';
 import { engagementNotes, engagementPercents, formatRate } from '@/lib/analytics/engagementView';
 import type { OutreachStats } from '../../../shared/analytics/messageEngagement';
-import { tr, appLocale } from '../../../shared/i18n';
+import { tr, trc, appLocale } from '../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { rem, scalePx, useUiScale } from '@/lib/app/uiScale';
 
@@ -54,7 +54,13 @@ const ST_CLS: Record<string, string> = {
   active: 'bg-green-500/20 text-green-400', paused: 'bg-yellow-500/20 text-yellow-400',
   done: 'bg-blue-500/20 text-blue-400', draft: 'bg-muted text-muted-foreground',
 };
-const ST_LABEL: Record<string, string> = { active: tr('▶ Chạy'), paused: tr('⏸ Dừng'), done: '✓ Xong', draft: tr('Nháp') };
+const ST_LABEL: Record<string, string> = { active: tr('Chạy'), paused: tr('Dừng'), done: tr('Xong'), draft: tr('Nháp') };
+const ST_ICON: Record<string, React.ComponentType<{ className?: string }>> = { active: PlayIcon, paused: PauseIcon, done: CheckIcon };
+/** Line icon before a campaign status (draft has none). */
+function CampaignStatusIcon({ status }: { status: string }) {
+  const Icon = ST_ICON[status];
+  return Icon ? <Icon className="size-3 shrink-0" /> : null;
+}
 const EMPTY_FRIEND_REQUESTS: FriendRequestStats = { totalSent: 0, totalReceived: 0, timeline: [] };
 
 /** Account name as in the account filter (AccountMultiDropdown). */
@@ -255,10 +261,10 @@ function HeatmapGrid({ data }: { data: HeatmapPoint[] }) {
 type TabId = AnalyticsTabId;
 const TABS: { id: TabId; icon: React.ReactNode; label: string }[] = [
   { id: 'overview', icon: <ChartIcon className="w-4 h-4" />, label: tr('Tổng quan') },
-  { id: 'messages', icon: <ChatIcon className="w-4 h-4" />, label: tr('Tin nhắn') },
+  { id: 'messages', icon: <ChatIcon className="w-4 h-4" />, label: trc('tên mục', 'Tin nhắn') },
   { id: 'contacts', icon: <UsersIcon className="w-4 h-4" />, label: tr('Liên hệ') },
-  { id: 'labels', icon: <TagIcon className="w-4 h-4" />, label: tr('Nhãn') },
-  { id: 'employees', icon: <UserIcon className="w-4 h-4" />, label: tr('Nhân viên') },
+  { id: 'labels', icon: <TagIcon className="w-4 h-4" />, label: trc('tên mục', 'Nhãn') },
+  { id: 'employees', icon: <UserIcon className="w-4 h-4" />, label: trc('tên mục', 'Nhân viên') },
   { id: 'campaigns', icon: <CampaignIcon className="w-4 h-4" />, label: tr('Chiến dịch') },
   { id: 'workflow', icon: <LightningIcon className="w-4 h-4" />, label: 'Workflow' },
   { id: 'ai', icon: <BotIcon className="w-4 h-4" />, label: 'AI' },
@@ -303,7 +309,7 @@ const GUIDE_CONTENT: Record<TabId, { title: string; sections: Array<{ heading: s
       { heading: tr('KPI'), content: tr('Tổng liên hệ, Bạn bè, Nhóm và Đã gắn tag (kèm số chưa gắn). Đây là tổng hiện có, không đổi theo khoảng thời gian. Khi chọn nhiều tài khoản, mỗi tài khoản được đếm riêng: một người là liên hệ của 2 tài khoản được tính 2 lần.') },
       { heading: tr('Tăng trưởng liên hệ'), content: tr('Số hội thoại 1-1 theo ngày: mỗi hội thoại được tính một lần, vào ngày có tin nhắn đầu tiên trong khoảng thời gian đang chọn.') },
       { heading: tr('Phân loại liên hệ'), content: tr('Biểu đồ tròn chia liên hệ thành Bạn bè, Người lạ và Nhóm.') },
-      { heading: tr('Lời mời kết bạn'), content: tr('Số lời mời kết bạn Đã gửi và Đã nhận trong khoảng thời gian, kèm biểu đồ theo ngày (tối đa 14 ngày gần nhất có lời mời).') },
+      { heading: trc('tên mục', 'Lời mời kết bạn'), content: tr('Số lời mời kết bạn Đã gửi và Đã nhận trong khoảng thời gian, kèm biểu đồ theo ngày (tối đa 14 ngày gần nhất có lời mời).') },
     ],
   },
   labels: {
@@ -556,7 +562,7 @@ export default function AnalyticsPage() {
   if (accounts.length === 0) {
     return (
       <div className="flex-1 flex items-center justify-center text-muted-foreground text-sm">
-        {tr('Chưa có tài khoản nào. Hãy thêm tài khoản Zalo trước.')}
+        {tr('Chưa có tài khoản nào. Thêm tài khoản ở Dashboard để xem báo cáo.')}
       </div>
     );
   }
@@ -585,7 +591,7 @@ export default function AnalyticsPage() {
           onValueChange={setPeriod}
           items={(['today', 'yesterday', '7d', '30d', '90d', 'custom'] as TimePeriod[]).map(p => ({
             value: p,
-            label: p === 'today' ? tr('Hôm nay') : p === 'yesterday' ? tr('Hôm qua') : p === '7d' ? tr('7 ngày') : p === '30d' ? tr('30 ngày') : p === '90d' ? tr('90 ngày') : tr('Tuỳ chọn'),
+            label: p === 'today' ? tr('Hôm nay') : p === 'yesterday' ? tr('Hôm qua') : p === '7d' ? tr('7 ngày') : p === '30d' ? tr('30 ngày') : p === '90d' ? tr('90 ngày') : trc('khoảng ngày tự chọn', 'Tuỳ chọn'),
           }))}
         />
 
@@ -596,7 +602,7 @@ export default function AnalyticsPage() {
             aria-label={tr('Loại hội thoại')}
             value={contactType}
             onValueChange={setContactType}
-            items={([['all', tr('Tất cả')], ['user', tr('Cá nhân')], ['group', tr('Nhóm')]] as [ContactType, string][]).map(([ct, label]) => ({ value: ct, label }))}
+            items={([['all', tr('Tất cả')], ['user', tr('Cá nhân')], ['group', trc('tên mục', 'Nhóm')]] as [ContactType, string][]).map(([ct, label]) => ({ value: ct, label }))}
           />
         </div>
 
@@ -734,7 +740,7 @@ function OverviewTab({ loading, overview, todayTrend, friendReqs, workflowData, 
           sub={tr('{{totalSent}} gửi · {{totalReceived}} nhận', { totalSent: overview.totalSent, totalReceived: overview.totalReceived })} color="purple" />
         <KPICard icon={<UsersIcon className="w-4 h-4" />} label={tr('Liên hệ')} value={overview.totalContacts}
           sub={tr('{{totalFriends}} bạn bè', { totalFriends: overview.totalFriends })} color="green" />
-        <KPICard icon={<UsersIcon className="w-4 h-4" />} label={tr('Nhóm')} value={overview.totalGroups} color="cyan" />
+        <KPICard icon={<UsersIcon className="w-4 h-4" />} label={trc('tên mục', 'Nhóm')} value={overview.totalGroups} color="cyan" />
         <KPICard icon={<CampaignIcon className="w-4 h-4" />} label={tr('Chiến dịch')} value={overview.totalCampaigns}
           sub={overview.activeCampaigns > 0 ? tr('{{activeCampaigns}} đang chạy', { activeCampaigns: overview.activeCampaigns }) : tr('Không có đang chạy')}
           color={overview.activeCampaigns > 0 ? 'green' : 'yellow'} />
@@ -823,7 +829,7 @@ function OverviewTab({ loading, overview, todayTrend, friendReqs, workflowData, 
                   const pct = labelUsage.totalAssignments > 0 ? Math.round(d.count / labelUsage.totalAssignments * 100) : 0;
                   return (
                     <div className="bg-card border border-input rounded-xl px-3 py-2 text-xs shadow-xl">
-                      <p className="text-foreground font-medium mb-1">{d.emoji} {d.name}</p>
+                      <p className="text-foreground font-medium mb-1">{d.name}</p>
                       <p className="text-blue-400 font-bold">{trx('{{count}} lượt <0>({{pct}}%)</0>', { count: d.count, 0: <span className="text-muted-foreground font-normal" />, pct })}</p>
                     </div>
                   );
@@ -867,7 +873,7 @@ function AccountBreakdown({ rows, accountsById, periodLabel }: {
               <th className="text-right py-2 px-2 font-medium">{tr('Hôm nay')}</th>
               <th className="text-right py-2 px-2 font-medium">{tr('Liên hệ')}</th>
               <th className="text-right py-2 px-2 font-medium">{tr('Bạn bè')}</th>
-              <th className="text-right py-2 px-2 font-medium">{tr('Nhóm')}</th>
+              <th className="text-right py-2 px-2 font-medium">{trc('tên mục', 'Nhóm')}</th>
               <th className="text-left py-2 px-2 font-medium w-36">{tr('Tỷ trọng tin nhắn')}</th>
             </tr>
           </thead>
@@ -1083,12 +1089,12 @@ function MessagesTab({ loading, volume, heatmap, periodDays, periodLabel, overvi
         <>
           {/* KPI row */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-            <KPICard icon="⏱️" label={tr('TB phản hồi')} value={fmtDuration(responseTime.avgSeconds)}
+            <KPICard icon={<ClockIcon className="w-4 h-4" />} label={tr('TB phản hồi')} value={fmtDuration(responseTime.avgSeconds)}
               sub={tr('{{totalReplies}} lượt trả lời', { totalReplies: responseTime.totalReplies })} color="blue" />
             <KPICard icon={<ChartIcon className="w-4 h-4" />} label={tr('Trung vị')} value={fmtDuration(responseTime.medianSeconds)}
               sub={tr('50% trả lời nhanh hơn')} color="cyan" />
             <KPICard icon={<RocketIcon className="w-4 h-4" />} label={tr('Nhanh nhất')} value={fmtDuration(responseTime.minSeconds)} color="green" />
-            <KPICard icon="🐢" label={tr('Chậm nhất')} value={fmtDuration(responseTime.maxSeconds)} color="red" />
+            <KPICard icon={<HistoryIcon className="w-4 h-4" />} label={tr('Chậm nhất')} value={fmtDuration(responseTime.maxSeconds)} color="red" />
             <KPICard icon={<ChatIcon className="w-4 h-4" />} label={tr('Hội thoại')} value={responseTime.totalConversations}
               sub={tr('có phản hồi')} color="purple" />
           </div>
@@ -1167,7 +1173,7 @@ function MessagesTab({ loading, volume, heatmap, periodDays, periodLabel, overvi
                 const fastest = active.reduce((a, b) => a.avgSeconds < b.avgSeconds ? a : b);
                 const slowest = active.reduce((a, b) => a.avgSeconds > b.avgSeconds ? a : b);
                 return (
-                  <p className="text-11 text-muted-foreground mt-2 text-center">{trx('<0/> Nhanh nhất lúc <1>{{hour}}h</1> ({{v1}}) · 🐢 Chậm nhất lúc <2>{{hour2}}h</2> ({{v3}})', { 0: <RocketIcon className="w-4 h-4 inline" />, 1: <span className="text-green-400 font-semibold" />, hour: fastest.hour, v1: fmtDuration(fastest.avgSeconds), 2: <span className="text-red-400 font-semibold" />, hour2: slowest.hour, v3: fmtDuration(slowest.avgSeconds) })}
+                  <p className="text-11 text-muted-foreground mt-2 text-center">{trx('<0/> Nhanh nhất lúc <1>{{hour}}h</1> ({{v1}}) · <3/> Chậm nhất lúc <2>{{hour2}}h</2> ({{v3}})', { 0: <RocketIcon className="w-4 h-4 inline" />, 1: <span className="text-green-400 font-semibold" />, hour: fastest.hour, v1: fmtDuration(fastest.avgSeconds), 2: <span className="text-red-400 font-semibold" />, 3: <HistoryIcon className="w-4 h-4 inline" />, hour2: slowest.hour, v3: fmtDuration(slowest.avgSeconds) })}
                   </p>
                 );
               })()}
@@ -1241,7 +1247,7 @@ function ContactsTab({ loading, overview, segmentation, pieData, tagPieData, con
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <KPICard icon={<UsersIcon className="w-4 h-4" />} label={tr('Tổng liên hệ')} value={overview.totalContacts} color="green" />
           <KPICard icon={<UserCheckIcon className="w-4 h-4" />} label={tr('Bạn bè')} value={overview.totalFriends} color="blue" />
-          <KPICard icon={<UsersIcon className="w-4 h-4" />} label={tr('Nhóm')} value={overview.totalGroups} color="cyan" />
+          <KPICard icon={<UsersIcon className="w-4 h-4" />} label={trc('tên mục', 'Nhóm')} value={overview.totalGroups} color="cyan" />
           <KPICard icon={<TagIcon className="w-4 h-4" />} label={tr('Đã gắn tag')} value={segmentation?.tagged ?? 0}
             sub={segmentation ? tr('{{untagged}} chưa gắn', { untagged: segmentation.untagged }) : ''} color="purple" />
         </div>
@@ -1411,7 +1417,7 @@ function LabelsTab({ loading, labelUsage, periodDays }: {
                         const pct = labelUsage.totalAssignments > 0 ? Math.round(d.count / labelUsage.totalAssignments * 100) : 0;
                         return (
                           <div className="bg-card border border-input rounded-xl px-3 py-2 text-xs shadow-xl">
-                            <p className="text-foreground font-medium mb-1">{d.emoji} {d.name}</p>
+                            <p className="text-foreground font-medium mb-1">{d.name}</p>
                             <p className="text-blue-400 font-bold">{trx('{{count}} lượt <0>({{pct}}%)</0>', { count: d.count, 0: <span className="text-muted-foreground font-normal" />, pct })}</p>
                           </div>
                         );
@@ -1530,8 +1536,8 @@ function CampaignsTab({ loading, campaigns, overview, multiAccount, accountsById
                       </td>
                     )}
                     <td className="py-2 px-2 text-center">
-                      <span className={`px-2 py-0.5 rounded-full text-10 font-medium ${ST_CLS[c.status] || 'bg-muted text-muted-foreground'}`}>
-                        {ST_LABEL[c.status] || c.status}
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-10 font-medium ${ST_CLS[c.status] || 'bg-muted text-muted-foreground'}`}>
+                        <CampaignStatusIcon status={c.status} />{ST_LABEL[c.status] || c.status}
                       </span>
                     </td>
                     <td className="py-2 px-1 text-right text-foreground/80">{c.total}</td>
@@ -1601,7 +1607,7 @@ function WorkflowTab({ loading, workflowData, wfPieData, multiAccount }: {
         <KPICard icon={<CheckIcon className="w-4 h-4" />} label={tr('Thành công')} value={workflowData.successRuns} color="green" />
         <KPICard icon={<CloseIcon className="w-4 h-4" />} label={tr('Lỗi')} value={workflowData.errorRuns} color="red" />
         <KPICard icon={<ChartIcon className="w-4 h-4" />} label={tr('Tỷ lệ thành công')} value={`${workflowData.successRate}%`} color="cyan" />
-        <KPICard icon="⏱️" label={tr('TB thời gian')} value={`${(workflowData.avgDuration / 1000).toFixed(1)}s`} color="purple" />
+        <KPICard icon={<ClockIcon className="w-4 h-4" />} label={tr('TB thời gian')} value={`${(workflowData.avgDuration / 1000).toFixed(1)}s`} color="purple" />
       </div>
       {multiAccount && (
         <Hint>{tr('Workflow gắn với nhiều tài khoản đã chọn chỉ được tính một lần.')}</Hint>
@@ -1705,7 +1711,7 @@ function AITab({ loading, aiData, aiModelPie }: {
       <Hint>{tr('Thống kê AI tính trên toàn ứng dụng: nhật ký AI không ghi theo tài khoản nên bộ lọc tài khoản không áp dụng.')}</Hint>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <KPICard icon={<BotIcon className="w-4 h-4" />} label={tr('Tổng requests')} value={aiData.totalRequests} color="blue" />
-        <KPICard icon="🔤" label={tr('Tổng tokens')} value={aiData.totalTokens} color="purple" />
+        <KPICard icon={<HashIcon className="w-4 h-4" />} label={tr('Tổng tokens')} value={aiData.totalTokens} color="purple" />
         <KPICard icon={<InboxIcon className="w-4 h-4" />} label={tr('Prompt tokens')} value={aiData.totalPromptTokens} color="cyan" />
         <KPICard icon={<SendIcon className="w-4 h-4" />} label={tr('Completion tokens')} value={aiData.totalCompletionTokens} color="green" />
       </div>

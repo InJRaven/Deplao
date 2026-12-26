@@ -42,7 +42,7 @@ import {
   WHATSAPP_CHECK_BATCH, displayCampaignPhone, isValidCampaignPhone, normalizeCampaignPhone, splitWhatsAppChecks,
 } from '../../../../shared/crm/campaignPhones';
 import { waIpc } from '@/lib/whatsapp/waIpc';
-import { tr } from '../../../../shared/i18n';
+import { tr, trc } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Input } from '@/components/ui';
 
@@ -244,11 +244,11 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
 
   // Chosen labels grouped by name (same name on Deplao and Zalo = one label)
   const labelPickerZalo = useMemo(
-    () => (supportsZaloLabels ? allLabels : []).map(l => ({ id: l.id, name: l.text, color: l.color, emoji: l.emoji })),
+    () => (supportsZaloLabels ? allLabels : []).map(l => ({ id: l.id, name: l.text, color: l.color })),
     [allLabels, supportsZaloLabels],
   );
   const labelPickerDeplao = useMemo(
-    () => effectiveLocalLabels.map(l => ({ id: l.id, name: l.name, color: l.color, emoji: l.emoji })),
+    () => effectiveLocalLabels.map(l => ({ id: l.id, name: l.name, color: l.color })),
     [effectiveLocalLabels],
   );
   const labelPickerValue = useMemo(
@@ -667,7 +667,7 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
             { key: 'by_phone' as const, label: tr('Theo SĐT') },
             { key: 'by_uid' as const, label: tr('Theo UID') },
             { key: 'friends_only' as const, label: tr('Bạn bè') },
-            { key: 'groups_only' as const, label: tr('Nhóm') },
+            { key: 'groups_only' as const, label: trc('tên mục', 'Nhóm') },
             { key: 'by_group' as const, label: tr('Theo thành viên nhóm') },
           ]).filter(({ key }) => key !== 'by_phone' || supportsPhoneTargets).map(({ key, label }) => (
             <button key={key} onClick={() => setMode(key)}
@@ -1024,7 +1024,7 @@ export default function TargetSelector({ zaloId, channel = CHANNEL.ZALO, allLabe
                           <div className="flex gap-1 mt-0.5 flex-wrap">
                             {contactLocalLabels.slice(0, 2).map(l => (
                               <span key={`ll-${l.id}`} className="text-9 px-1.5 py-0.5 rounded-full" style={{ backgroundColor: (l.color || '#3b82f6') + '30', color: l.text_color || l.color || '#3b82f6' }}>
-                                {l.emoji && <span className="mr-0.5">{l.emoji}</span>}{l.name}
+                                {l.name}
                               </span>
                             ))}
                             {contactLabels.slice(0, 2).map(l => <ZaloLabelBadge key={l.id} label={l} size="xs" />)}

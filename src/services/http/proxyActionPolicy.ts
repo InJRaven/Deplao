@@ -19,16 +19,20 @@ import { tr } from '../../shared/i18n';
  * Channels outside the Zalo registry that the employee app sends to Boss (proxyToBoss / proxyToBossWithResult, electron/ipc/*).
  * CLOSED list: a new proxy channel must be added here (Boss rejects it with CHANNEL_FORBIDDEN).
  * No prefixes (`db:`, `crm:`...): the same prefix may have handlers that only Boss may call.
- * Personal Facebook / Telegram: exactly the "proxy" group channels of employeeChannelRoutes.ts (send messages, reactions, unsend, groups...);
- * Boss-only channels (add / log in / connect account, cookies, E2EE) are NOT here.
+ * Facebook / Telegram (personal, bots): exactly the "proxy" group channels of employeeChannelRoutes.ts (send messages, reactions, unsend, groups...);
+ * Boss-only channels (add / log in / connect account, cookies, E2EE, switching a bot on / off) are NOT here.
  */
 export const EMPLOYEE_PROXY_IPC_CHANNELS: ReadonlySet<string> = new Set([
-  // Personal Facebook / Telegram (chat module; Facebook data scan: crm): account = params.accountId
+  // Facebook / Telegram, personal and bots (chat module; Facebook data scan: crm): account = params.accountId
   ...ACCOUNT_CHANNEL_PROXY_NAMES,
   // AI assistant (ai_assistant module)
   'ai:listAssistants', 'ai:getAssistant', 'ai:getDefault', 'ai:saveAssistant', 'ai:deleteAssistant', 'ai:testAssistant',
   'ai:getFiles', 'ai:uploadFile', 'ai:removeFile', 'ai:getAccountAssistant', 'ai:setAccountAssistant',
   'ai:getAccountAssistants', 'ai:getUsageLogs', 'ai:getUsageStats',
+  // AI transcription of voice messages / call recordings (ai_assistant module for ai:*, chat for the recording file)
+  'ai:getMessageTranscript', 'ai:transcribeMessage',
+  // Chat settings kept in main (call recording settings) + employee Zalo calls (signalling on Boss, window/media on employee)
+  'chat:getPrefs', 'chat:setPrefs', 'zaloCall:deleteRecording', 'zaloCall:api', 'zaloCall:saveRecording', 'zaloCall:sendNotice', 'zaloCall:getSettings',
   // CRM (module crm)
   'crm:saveNote', 'crm:deleteNote', 'crm:saveCampaign', 'crm:deleteCampaign', 'crm:cloneCampaign',
   'crm:updateCampaignStatus', 'crm:addCampaignContacts', 'crm:deleteCampaignContacts', 'crm:deleteAllCampaignContacts',
@@ -112,6 +116,7 @@ export function proxyChannelModules(channel: string): string[] {
   if (ACCOUNT_SETTINGS_PROXY_CHANNELS.has(name)) return ['settings_accounts'];
   if (CATALOG_WRITE_PROXY_CHANNELS.has(name)) return ['crm'];
   if (name === 'file:ensureMessageImage') return ['chat'];
+  if (name === 'chat:getPrefs' || name === 'chat:setPrefs' || name === 'zaloCall:deleteRecording' || name === 'zaloCall:api' || name === 'zaloCall:saveRecording' || name === 'zaloCall:sendNotice' || name === 'zaloCall:getSettings') return ['chat'];
   if (FRIEND_PROXY_CHANNELS.has(name)) return ['friends', 'chat'];
   if (name.startsWith('zalo:') || name.startsWith('fb:') || name.startsWith('telegramUser:')) return ['chat'];
   if (name.startsWith('crm:')) return ['crm'];
@@ -289,7 +294,8 @@ function isLegacySendChannel(channel: string): boolean {
  * When the proxy command just run is a message sent by an employee → the message / conversation id so Boss can write the employee log and emit
  * relay:messageSentByEmployee; null = not a message send, or the handler reported an error (the message was not sent: previously it was still logged as "sent").
  *  - Facebook / Telegram: exactly the `send` channels of employeeChannelRoutes (fb:unsendMessage / fb:sendTyping / fb:sendSeen
- *    contain "send" but are not message sends); result `{ success, messageId }`; conversation = threadId / chatId / chatJid.
+ *    contain "send" but are not message sends); result `{ success, messageId }`; conversation = threadId / chatId / chatJid, for a forward
+ *    the chat it goes to (toChatId).
  *  - Zalo (registry): unchanged, result `{ success, response: { msgId | message.msgId | message.data.msgId } }`.
  */
 export function employeeSendInfo(channel: string, params: unknown, result: any): EmployeeSendInfo | null {
@@ -299,9 +305,11 @@ export function employeeSendInfo(channel: string, params: unknown, result: any):
   const spec = employeeChannelSpec(name);
   if (spec) {
     if (spec.route !== 'proxy' || !spec.send) return null;
-    const threadId = (idOf(record.threadId) || idOf(record.chatId) || idOf(record.chatJid)).replace(/@.*$/, '');
+    const chatId = idOf(record.threadId) || idOf(record.chatId) || idOf(record.toChatId) || idOf(record.chatJid);
+    // Facebook stores the chat without its encrypted-chat suffix (@msgr); on WhatsApp the suffix is part of the id
+    const threadId = name.startsWith('fb:') ? chatId.replace(/@.*$/, '') : chatId;
     let threadType = 0;
-    if (name.startsWith('telegramUser:')) {
+    if (name.startsWith('telegramUser:') || name.startsWith('telegram:')) {
       threadType = threadId.startsWith('-') ? 1 : 0; // Telegram groups / channels have negative ids
     } else {
       const options = asObject(record.options);
@@ -322,16 +330,31 @@ export function employeeSendInfo(channel: string, params: unknown, result: any):
   };
 }
 
+/** Telegram forwards (personal account, bot): one command puts several messages in the chat (`messageIds` of the answer). */
+const FORWARD_CHANNELS: ReadonlySet<string> = new Set(['telegramUser:forwardMessages', 'telegram:forwardMessage']);
+
+/** Every message a proxy command sent: each message of a Telegram forward is the employee's. */
+export function employeeSendInfos(channel: string, params: unknown, result: any): EmployeeSendInfo[] {
+  const info = employeeSendInfo(channel, params, result);
+  if (!info) return [];
+  const forwarded: unknown[] = FORWARD_CHANNELS.has(channel) && Array.isArray(result?.messageIds) ? result.messageIds : [];
+  const ids = forwarded.map(idOf).filter(Boolean);
+  return ids.length ? ids.map((msgId) => ({ ...info, msgId })) : [info];
+}
+
 // ─── File paths ─────────────────────────────────────────────────────────────
 
 /**
  * Fields that hold ONE file path: the employee app uploads exactly these fields before the proxy call (proxyHelper
  * .prepareLocalFilesForProxy uses this same list), and Boss checks exactly these fields. If a proxy handler takes a path in
- * another field, Boss does NOT check it → it must be added here (photoPath: telegramUser:editChatPhoto; stickerPath: Telegram bot).
+ * another field, Boss does NOT check it → it must be added here (photoPath: telegramUser:editChatPhoto; stickerPath, audioPath, animPath:
+ * Telegram bot).
  */
-export const PROXY_FILE_PATH_FIELDS = ['filePath', 'videoPath', 'thumbPath', 'voicePath', 'avatarPath', 'mediaPath', 'photoPath', 'stickerPath'] as const;
-/** Field that holds a list of paths. */
-export const PROXY_FILE_PATH_LIST_FIELDS = ['filePaths'] as const;
+export const PROXY_FILE_PATH_FIELDS = [
+  'filePath', 'videoPath', 'thumbPath', 'voicePath', 'avatarPath', 'mediaPath', 'photoPath', 'stickerPath', 'audioPath', 'animPath',
+] as const;
+/** Fields that hold a list of paths (photoPaths: an album of a Telegram bot). */
+export const PROXY_FILE_PATH_LIST_FIELDS = ['filePaths', 'photoPaths'] as const;
 
 export interface ProxyPathContext {
   /** Boss media folder (absolute, realpath applied when available). */

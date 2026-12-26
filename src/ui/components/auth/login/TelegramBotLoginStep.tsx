@@ -1,18 +1,22 @@
 /**
  * TelegramBotLoginStep.ts - Telegram Bot login component
- * Enter botToken → validate getMe → create account + start polling
+ * Enter botToken → validate getMe → create account + start polling → its menu is synced (TelegramBotConnected)
  */
 
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import ipc from '@/lib/ipc';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useAppStore } from '@/store/app/appStore';
 import { createDefaultLabels } from '@/lib/labels/defaultLabels';
 import { Spinner } from '@/components/common/PageLoading';
-import { CheckIcon, AlertIcon } from '@/components/common/icons';
+import { CheckIcon, CheckCircleIcon, AlertIcon, BotIcon } from '@/components/common/icons';
 import { tr } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { Input } from '@/components/ui';
+import type { ConnectedBot } from './TelegramBotConnected';
+
+/** Loaded once a bot is added: the menu needs the workflow rules, which the first screen of the app does without. */
+const TelegramBotConnected = React.lazy(() => import('./TelegramBotConnected'));
 
 interface Props {
   onSuccess: () => void;
@@ -25,6 +29,7 @@ export default function TelegramBotLoginStep({ onSuccess, onBack }: Props) {
   const [botInfo, setBotInfo] = useState<any>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [connected, setConnected] = useState<ConnectedBot | null>(null);
   const { showNotification } = useAppStore();
   const addAccount = useAccountStore(s => s.addAccount);
 
@@ -108,8 +113,11 @@ export default function TelegramBotLoginStep({ onSuccess, onBack }: Props) {
       // Create default labels for new Telegram bot account
       await createDefaultLabels(accountId);
 
-      showNotification(tr('Đã kết nối Bot @{{v1}}!', { v1: botInfo.username || botInfo.first_name }), 'success');
-      onSuccess();
+      setConnected({
+        accountId,
+        name: botInfo.username ? `@${botInfo.username}` : botInfo.first_name || 'Telegram Bot',
+        ...(startRes?.success ? {} : { problem: startRes?.error || tr('Bot chưa nhận được tin nhắn. Bấm kết nối lại ở danh sách tài khoản.') }),
+      });
     } catch (err: any) {
       showNotification(tr('Lỗi: {{v1}}', { v1: (err.message || tr('Không thể lưu')) }), 'error');
     } finally {
@@ -117,11 +125,19 @@ export default function TelegramBotLoginStep({ onSuccess, onBack }: Props) {
     }
   };
 
+  if (connected) {
+    return (
+      <Suspense fallback={<div className="flex justify-center p-10"><Spinner /></div>}>
+        <TelegramBotConnected bot={connected} onDone={onSuccess} />
+      </Suspense>
+    );
+  }
+
   return (
     <div className="p-6 space-y-4">
       {/* Instructions */}
       <div className="bg-blue-900/20 border border-blue-700/30 rounded-xl p-4">
-        <p className="text-blue-300 text-xs font-semibold mb-2">{tr('🤖 Tạo Bot Telegram')}</p>
+        <p className="text-blue-300 text-xs font-semibold mb-2 flex items-center gap-1.5"><BotIcon className="size-3.5 shrink-0" />{tr('Tạo Bot Telegram')}</p>
         <ol className="text-blue-400 text-11 space-y-1.5 list-decimal list-inside leading-relaxed">
           <li>{trx('Mở Telegram, tìm <0>@BotFather</0>', { 0: <strong /> })}</li>
           <li>{trx('Gửi lệnh <0>/newbot</0> và làm theo hướng dẫn', { 0: <strong /> })}</li>
@@ -165,16 +181,18 @@ export default function TelegramBotLoginStep({ onSuccess, onBack }: Props) {
               <p className="text-xs">{botInfo.first_name}</p>
             </div>
           </div>
-          <p className="text-green-800 text-14 mt-3">
-            {tr('✅ Bot hợp lệ! Nhấn "Kết nối" để thêm vào app.')}
+          <p className="text-green-800 text-14 mt-3 flex items-start gap-1.5">
+            <CheckCircleIcon className="size-4 shrink-0 mt-0.5" />
+            <span>{tr('Bot hợp lệ! Nhấn "Kết nối" để thêm vào app.')}</span>
           </p>
         </div>
       )}
 
       {/* Warning */}
       <div className="bg-yellow-900/20 border border-yellow-700/30 rounded-xl p-3">
-        <p className="text-yellow-300 text-11 leading-relaxed">
-          {trx('⚠️ <0>Lưu ý:</0> Bot chỉ thấy tin nhắn từ lúc khách bấm "Start" trở đi, không có lịch sử cũ. Nếu dùng trong nhóm, cần tắt Privacy Mode ở BotFather để bot thấy hết tin nhắn.', { 0: <strong /> })}
+        <p className="text-yellow-300 text-11 leading-relaxed flex items-start gap-1.5">
+          <AlertIcon className="size-3.5 shrink-0 mt-0.5" />
+          <span>{trx('<0>Lưu ý:</0> Bot chỉ thấy tin nhắn từ lúc khách bấm "Start" trở đi, không có lịch sử cũ. Nếu dùng trong nhóm, cần tắt Privacy Mode ở BotFather để bot thấy hết tin nhắn.', { 0: <strong /> })}</span>
         </p>
       </div>
 

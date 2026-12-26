@@ -15,11 +15,11 @@ import NoteList from '../notes/NoteList';
 import PhoneDisplay from '@/components/common/inputs/PhoneDisplay';
 import type { PinnedNote } from '@/components/chat/messages/PinnedMessages';
 import { CHANNEL } from '@/lib/channels/channelHelper';
-import { GiftIcon } from '@/components/common/icons';
+import { CheckIcon, GiftIcon, MarsIcon, VenusIcon } from '@/components/common/icons';
 import type { Channel } from '../../../../configs/channels/channelConfig';
 import { waPhoneDigits } from '../../../../shared/crm/campaignPhones';
 import PeerInitials from '@/components/common/avatars/PeerInitials';
-import { tr, appLocale } from '../../../../shared/i18n';
+import { tr, trc, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { DateInput, Select, Input } from '@/components/ui';
 
@@ -336,11 +336,11 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
           {/* Gender & Birthday */}
           <div className="flex items-center gap-2 mt-1.5">
             {isZalo && <>
-            <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-11 font-medium ${contact.is_friend ? 'bg-green-500/20 text-green-400' : 'bg-accent/50 text-muted-foreground'}`}>
-              {contact.is_friend ? tr('✓ Bạn bè') : tr('Chưa kết bạn')}
+            <span className={`inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-11 font-medium ${contact.is_friend ? 'bg-green-500/20 text-green-400' : 'bg-accent/50 text-muted-foreground'}`}>
+              {contact.is_friend ? <><CheckIcon className="size-3 shrink-0" />{tr('Bạn bè')}</> : tr('Chưa kết bạn')}
             </span>
-            {contact.gender === 0 && <span className="text-11 text-blue-400 bg-blue-400/10 px-1.5 py-0.5 rounded">{tr('♂ Nam')}</span>}
-            {contact.gender === 1 && <span className="text-11 text-pink-400 bg-pink-400/10 px-1.5 py-0.5 rounded">{tr('♀ Nữ')}</span>}
+            {contact.gender === 0 && <span className="inline-flex items-center gap-0.5 text-11 text-blue-400 bg-blue-400/10 px-1.5 py-0.5 rounded"><MarsIcon className="size-3 shrink-0" />{tr('Nam')}</span>}
+            {contact.gender === 1 && <span className="inline-flex items-center gap-0.5 text-11 text-pink-400 bg-pink-400/10 px-1.5 py-0.5 rounded"><VenusIcon className="size-3 shrink-0" />{tr('Nữ')}</span>}
             {contact.birthday && <span className="text-11 text-muted-foreground bg-accent/30 px-1.5 py-0.5 rounded"><GiftIcon className="w-4 h-4 inline" /> {contact.birthday}</span>}
             </>}
           </div>
@@ -356,7 +356,6 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
                 <span key={`ll-${lid}`}
                   className="inline-flex items-center gap-0.5 text-11 px-1.5 py-0.5 rounded-full leading-none"
                   style={{ backgroundColor: ll.color || '#3b82f6', color: ll.text_color || '#fff' }}>
-                  {ll.emoji && <span className="text-9">{ll.emoji}</span>}
                   <span>{ll.name}</span>
                 </span>
               );
@@ -469,7 +468,7 @@ export default function CRMContactDetailPanel({ contact, channel = CHANNEL.ZALO,
                   )}
                 </>}
 
-                <p className="text-xs text-muted-foreground font-medium">{tr('Ghi chú')}</p>
+                <p className="text-xs text-muted-foreground font-medium">{trc('tên mục', 'Ghi chú')}</p>
 
                 {/* Tab switcher: only shown for groups */}
                 {isZalo && isGroup && (

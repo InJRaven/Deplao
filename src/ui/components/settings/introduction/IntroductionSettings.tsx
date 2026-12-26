@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { BookIcon, BotIcon, BugIcon, ChartIcon, ChatIcon, CloudIcon, CoffeeIcon, CreditCardIcon, FileTextIcon, FolderIcon, HomeIcon, LightningIcon, LockIcon, PackageIcon, PluginIcon, ShoppingCartIcon, SmartphoneIcon, TrendingUpIcon, UserIcon, UsersIcon } from '@/components/common/icons';
+import { BookIcon, BotIcon, BugIcon, ChartIcon, ChatIcon, CloudIcon, CoffeeIcon, CreditCardIcon, FileTextIcon, FolderIcon, HomeIcon, LightningIcon, LockIcon, PackageIcon, PhoneIcon, PluginIcon, ShoppingCartIcon, SmartphoneIcon, TrendingUpIcon, UserIcon, UsersIcon } from '@/components/common/icons';
 import { OverviewPanel } from './OverviewPanel';
 import { MultiAccountPanel } from './MultiAccountPanel';
 import { MessagingPanel } from './MessagingPanel';
@@ -11,6 +11,7 @@ import { IntegrationPOSPanel } from './IntegrationPOSPanel';
 import { IntegrationPaymentPanel } from './IntegrationPaymentPanel';
 import { IntegrationShippingPanel } from './IntegrationShippingPanel';
 import { AppsApiPanel } from './AppsApiPanel';
+import { McpPanel } from './McpPanel';
 import { AIAssistantPanel } from './AIAssistantPanel';
 import { AnalyticsPanel } from './AnalyticsPanel';
 import { DashboardPanel } from './DashboardPanel';
@@ -18,9 +19,11 @@ import { SecurityPanel } from './SecurityPanel';
 import { EmployeesPanel } from './EmployeesPanel';
 import { CloudPanel } from './CloudPanel';
 import { PolicyPanel } from './PolicyPanel';
+import { CallRecordingPolicyPanel } from './CallRecordingPolicyPanel';
 import { BugReportPanel } from './BugReportPanel';
 import { DonateCoffeePanel } from './DonateCoffeePanel';
 import { SettingsPage } from '../settingsUi';
+import { McpIcon } from '@/components/mcp/McpIcon';
 import { tr } from '../../../../shared/i18n';
 
 type FeatureId =
@@ -35,6 +38,7 @@ type FeatureId =
   | 'integration-payment'
   | 'integration-shipping'
   | 'apps-api'
+  | 'mcp'
   | 'ai-assistant'
   | 'analytics'
   | 'erp'
@@ -42,6 +46,7 @@ type FeatureId =
   | 'cloud'
   | 'security'
   | 'policy'
+  | 'call-policy'
   | 'bugreport'
   | 'donate';
 
@@ -63,6 +68,7 @@ const FEATURES: Feature[] = [
   { id: 'integration-payment', icon: <CreditCardIcon className="w-4 h-4" />, label: tr('Tích hợp thanh toán') },
   { id: 'integration-shipping', icon: <PackageIcon className="w-4 h-4" />, label: tr('Tích hợp vận chuyển') },
   { id: 'apps-api',     icon: <PluginIcon className="w-4 h-4" />, label: tr('Ứng dụng, API & Webhook') },
+  { id: 'mcp',          icon: <McpIcon className="w-4 h-4" />, label: tr('Kết nối AI Agent (MCP)') },
   { id: 'ai-assistant', icon: <BotIcon className="w-4 h-4" />, label: tr('Trợ lý AI') },
   { id: 'analytics',    icon: <TrendingUpIcon className="w-4 h-4" />, label: tr('Báo cáo & Phân tích') },
   { id: 'erp',          icon: <FolderIcon className="w-4 h-4" />, label: tr('ERP quản trị nội bộ') },
@@ -70,6 +76,7 @@ const FEATURES: Feature[] = [
   { id: 'cloud',        icon: <CloudIcon className="w-4 h-4" />, label: tr('Internet & Cloud') },
   { id: 'security',     icon: <LockIcon className="w-4 h-4" />, label: tr('Bảo mật & Dữ liệu') },
   { id: 'policy',       icon: <FileTextIcon className="w-4 h-4" />, label: tr('Chính sách pháp lý') },
+  { id: 'call-policy',  icon: <PhoneIcon className="w-4 h-4" />, label: tr('Chính sách ghi âm cuộc gọi') },
   { id: 'bugreport',    icon: <BugIcon className="w-4 h-4" />, label: tr('Hướng dẫn báo lỗi') },
   { id: 'donate',       icon: <CoffeeIcon className="w-4 h-4" />, label: tr('Donate & Ủng hộ') },
 ];
@@ -86,6 +93,7 @@ const PANEL_MAP = {
   'integration-payment': IntegrationPaymentPanel,
   'integration-shipping': IntegrationShippingPanel,
   'apps-api':   AppsApiPanel,
+  mcp:          McpPanel,
   'ai-assistant': AIAssistantPanel,
   analytics:    AnalyticsPanel,
   erp:          ErpPanel,
@@ -93,6 +101,7 @@ const PANEL_MAP = {
   cloud:        CloudPanel,
   security:     SecurityPanel,
   policy:       PolicyPanel,
+  'call-policy': CallRecordingPolicyPanel,
   bugreport:    BugReportPanel,
   donate:       DonateCoffeePanel,
 } satisfies Record<FeatureId, React.FC>;
@@ -140,7 +149,7 @@ export default function IntroductionSettings({ initialSubtab, anchor, anchorNonc
   }, [initialSubtab]);
 
   return (
-    <SettingsPage title={tr('Giới thiệu & Hướng dẫn sử dụng')} description={tr('Deplao làm được gì và cách dùng từng tính năng.')} width="full" fill>
+    <SettingsPage title={tr('Giới thiệu & Hướng dẫn sử dụng')} description={tr('Deplao làm được gì và cách dùng từng tính năng.')} fill>
       <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-border/60 bg-card">
         {/* Left: list of items */}
         <nav aria-label={tr('Mục hướng dẫn')} className="flex w-52 flex-shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border/60 py-2">
@@ -166,12 +175,9 @@ export default function IntroductionSettings({ initialSubtab, anchor, anchorNonc
 
         {/* Right: content (scrolls by itself, the item list stays still) */}
         <div className="min-w-0 flex-1 overflow-y-auto px-6 py-5">
-          <div className="max-w-4xl">
-            <Panel />
-          </div>
+          <Panel />
         </div>
       </div>
     </SettingsPage>
   );
 }
-

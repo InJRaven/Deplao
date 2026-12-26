@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as fs from 'fs';
 import Logger from '../../utils/Logger';
+import { ffmpegBinary } from '../media/ffmpegPath';
 import EmployeeService from '../employee/EmployeeService';
 import { checkEmployeeAccess, isEmployeeSettingKey } from './employeeAccess';
 import { RestReadCache, parseRestQueryParams, restCacheKey } from './employeeRestRead';
@@ -32,7 +33,7 @@ import FileStorageService from '../file/FileStorageService';
 import { toSafeFileName } from '../file/safeFileName';
 import { runInRuntimeScope } from '../database/dbScope';
 import {
-    COALESCED_POLL_CHANNELS, SPECIAL_PROXY_CHANNELS, checkProxyChannel, checkProxyFilePaths, employeeSendInfo,
+    COALESCED_POLL_CHANNELS, SPECIAL_PROXY_CHANNELS, checkProxyChannel, checkProxyFilePaths, employeeSendInfos,
     proxyChannelModules, resolveAccountChannelProxy, resolveProxyAccount, shouldSkipCoalescedPoll,
     type ProxyPathContext, type RecentPoll,
 } from './proxyActionPolicy';
@@ -979,15 +980,7 @@ class HttpRelayService {
                         const thumbDir = path.dirname(videoPath);
                         thumbPath = path.join(thumbDir, `_thumb_${path.basename(videoPath)}.jpg`);
                         if (!fs.existsSync(thumbPath)) {
-                            const ffmpegBin = (() => {
-                                try {
-                                    let fp = require('ffmpeg-static') as string;
-                                    if (fp.includes('app.asar') && !fp.includes('app.asar.unpacked')) {
-                                        fp = fp.replace('app.asar', 'app.asar.unpacked');
-                                    }
-                                    return fp;
-                                } catch { return 'ffmpeg'; }
-                            })();
+                            const ffmpegBin = ffmpegBinary();
                             const seekSec = duration > 2 ? 1 : 0;
                             execSync(
                                 `"${ffmpegBin}" -ss ${seekSec} -i "${videoPath}" -vframes 1 -q:v 2 "${thumbPath}" -y`,
@@ -1079,14 +1072,11 @@ class HttpRelayService {
                             Logger.error(`[HttpRelayService] ❌ Library item ${params._libraryUuid} file_path is not a string: type=${typeof libItem.file_path}`);
                         }
 
-                        if (libItem && libItem.file_path) {
-                            if (channel === 'zalo:sendImages') {
-                                params.filePaths = [libItem.file_path];
-                            } else {
-                                params.filePath = libItem.file_path;
-                            }
-                            delete params.fileUrl;
-                            delete params._libraryUuid;
+                        if (libItem && libItem.file_path && typeof libItem.file_path === 'string') {
+                            const { applyLibraryItemToParams } = require('../library/libraryCopy');
+                            await applyLibraryItemToParams(channel, params, libItem, {
+                                warn: (msg: string) => Logger.warn(msg),
+                            });
                         }
                     } catch (err: any) {
                         Logger.error(`[HttpRelayService] Library UUID resolve error: ${err.message}`);
@@ -1132,11 +1122,10 @@ class HttpRelayService {
                 const result = await handler(null, params);
                 this.restApiCache.clear();
 
-                // Log send actions + broadcast sender info to all workspaces. proxyActionPolicy.employeeSendInfo: Zalo by name, as before;
+                // Log send actions + broadcast sender info to all workspaces. proxyActionPolicy.employeeSendInfos: Zalo by name, as before;
                 // Facebook / Telegram for the exact channels that send messages (result { messageId }, conversation threadId / chatId);
                 // a handler that reports an error → do not record "sent" (previously a failed message still counted as the employee having replied).
-                const sendInfo = employeeSendInfo(channel, params, result);
-                if (sendInfo) {
+                for (const sendInfo of employeeSendInfos(channel, params, result)) {
                     const { msgId, threadId } = sendInfo;
                     Logger.log(`[HttpRelayService] 📤 SEND result for employee=${employee.employee_id}: channel=${channel}, msgId="${msgId}", threadId="${threadId}", zaloId="${zaloId}", response=${JSON.stringify(result?.response ?? result ?? {}).slice(0, 500)}`);
 
@@ -1204,7 +1193,7 @@ class HttpRelayService {
                             setTimeout(() => {
                                 try {
                                     if (msgId) {
-                                        this.runOnPinnedDb((db) => db.setMessageHandledByEmployeeFlexible(zaloId, msgId, empId));
+                                        this.runOnPinnedDb((db) => db.setMessageHandledByEmployeeFlexible(zaloId, msgId, empId, threadId));
                                         Logger.log(`[HttpRelayService] 📌 DB fallback update (${delay}s): msgId="${msgId}", empId="${empId}"`);
                                     } else if (threadId) {
                                         // Thread-based fallback for attachment-only sends (image/file) where msgId is empty
@@ -1284,7 +1273,12 @@ class HttpRelayService {
             const { ipcMain } = require('electron');
             const internalHandlers: Map<string, Function> | undefined = (ipcMain as any)._invokeHandlers;
             if (internalHandlers && internalHandlers.has(channel)) {
-                const ipcResult = await internalHandlers.get(channel)!(null, params);
+                // The Zalo call proxy needs the authenticated employee id to route the call's voip events back only to
+                // the employee that placed it (never trust a client-supplied id).
+                const fallbackParams = channel === 'zaloCall:api' && employee?.employee_id
+                    ? { ...params, _fromRelayEmployeeId: String(employee.employee_id) }
+                    : params;
+                const ipcResult = await internalHandlers.get(channel)!(null, fallbackParams);
                 // Just wrote to Boss's DB: clear the GET cache (1.5 s) so the read right after (the UI reloads after saving) sees the new data
                 this.restApiCache.clear();
                 return ipcResult;
@@ -2740,7 +2734,8 @@ class HttpRelayService {
                 EventBroadcaster.emit('crm:tagChanged', { action: 'update', ownerZaloId: zaloId, tag: { ...tag, id: existing.id } });
                 return { success: true, data: { id: existing.id } };
             }
-            const rowId = db.runInsert(`INSERT INTO crm_tags (owner_zalo_id,name,color) VALUES (?,?,?)`, [zaloId, tag.name, tag.color]);
+            // emoji given explicitly: older databases still have a 🏷️ column default
+            const rowId = db.runInsert(`INSERT INTO crm_tags (owner_zalo_id,name,color,emoji) VALUES (?,?,?,?)`, [zaloId, tag.name, tag.color, typeof tag.emoji === 'string' ? tag.emoji : '']);
             EventBroadcaster.emit('crm:tagChanged', { action: 'create', ownerZaloId: zaloId, tag: { ...tag, id: rowId } });
             return { success: true, data: { id: rowId } };
         }

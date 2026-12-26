@@ -3,11 +3,12 @@ import ipc, { buildZaloAuth } from '@/lib/ipc';
 import { useAccountStore } from '@/store/accounts/accountStore';
 import { useShallow } from 'zustand/react/shallow';
 import { Spinner } from '@/components/common/PageLoading';
-import { BellIcon, CalendarIcon, CheckIcon, ClockIcon, CloseIcon, LightbulbIcon, PinIcon, StarIcon, TargetIcon } from '@/components/common/icons';
+import { CheckIcon, ClockIcon, CloseIcon } from '@/components/common/icons';
+import { ReminderIcon, REMINDER_EMOJI_CHOICES } from './ReminderIcon';
 import { tr, appLocale } from '../../../../shared/i18n';
 import { trx } from '@/lib/i18n/trx';
 import { scalePx } from '@/lib/app/uiScale';
-import { Select, Input, Button, DateInput, Dialog, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '@/components/ui';
+import { Select, Input, Button, DateInput, Dialog, DialogHeader, DialogTitle, DialogBody, DialogFooter, isInLayerAbove } from '@/components/ui';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -52,16 +53,7 @@ const REPEAT_LABELS: Record<ReminderRepeatMode, string> = {
   [ReminderRepeatMode.Monthly]: tr('Hàng tháng'),
 };
 
-const EMOJI_OPTIONS = [
-  { icon: '⏰', component: <ClockIcon className="w-4 h-4" /> },
-  { icon: '📅', component: <CalendarIcon className="w-4 h-4" /> },
-  { icon: '🔔', component: <BellIcon className="w-4 h-4" /> },
-  { icon: '⭐', component: <StarIcon className="w-4 h-4" /> },
-  { icon: '📌', component: <PinIcon className="w-4 h-4" /> },
-  { icon: '💡', component: <LightbulbIcon className="w-4 h-4" /> },
-  { icon: '🎯', component: <TargetIcon className="w-4 h-4" /> },
-  { icon: '🎉', component: <StarIcon className="w-4 h-4" /> },
-];
+const EMOJI_OPTIONS = REMINDER_EMOJI_CHOICES.map(icon => ({ icon, component: <ReminderIcon emoji={icon} className="w-4 h-4" /> }));
 const COLOR_OPTIONS = [
   { label: tr('Đỏ'),   value: -65536,   hex: '#ff0000' },
   { label: tr('Cam'),  value: -23296,   hex: '#ffa500' },
@@ -175,8 +167,8 @@ export default function ReminderPanel({ threadId, threadType, onClose, anchorRef
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (panelRef.current && panelRef.current.contains(e.target as Node)) return;
-      // The create / edit form is a Dialog rendered in a portal: clicks inside it are not outside clicks
-      if ((e.target as Element | null)?.closest?.('[data-reminder-form]')) return;
+      // The create / edit form, its calendar and its lists sit on top of the panel: clicks there are not outside clicks
+      if (isInLayerAbove(e.target, panelRef.current)) return;
       onClose();
     };
     const t = setTimeout(() => document.addEventListener('mousedown', handler), 150);
@@ -185,10 +177,11 @@ export default function ReminderPanel({ threadId, threadType, onClose, anchorRef
 
   // ── Keyboard Escape ───────────────────────────────────────────────────────
   useEffect(() => {
+    if (formOpen) return; // Escape belongs to the form
     const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
-  }, [onClose]);
+  }, [onClose, formOpen]);
 
   const getAuth = () => {
     const acc = getActiveAccount();
@@ -456,7 +449,7 @@ export default function ReminderPanel({ threadId, threadType, onClose, anchorRef
 
       {/* Form */}
       <Dialog open={formOpen} onOpenChange={next => { if (!next && !saving) setFormOpen(false); }} size="sm"
-        data-reminder-form dirty={!editingId && form.title.trim() !== ''}>
+        dirty={!editingId && form.title.trim() !== ''}>
         <DialogHeader>
           <DialogTitle>{editingId ? tr('Chỉnh sửa nhắc hẹn') : tr('Tạo nhắc hẹn mới')}</DialogTitle>
         </DialogHeader>
@@ -542,7 +535,7 @@ export default function ReminderPanel({ threadId, threadType, onClose, anchorRef
                   <div className="pl-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-base flex-shrink-0">{r.emoji}</span>
+                        <span className="text-base flex-shrink-0 inline-flex items-center"><ReminderIcon emoji={r.emoji} className="size-4" /></span>
                         <p className="text-sm text-foreground font-medium truncate">{r.params?.title || tr('(Không có tiêu đề)')}</p>
                       </div>
                       <div className="flex gap-1 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">

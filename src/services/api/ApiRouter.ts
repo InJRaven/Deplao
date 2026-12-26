@@ -16,11 +16,13 @@ import {
 import { CORS_HEADERS, parseQuery, readJsonBody, sendJson } from './http/http';
 import { clientIp, ipAllowed, isLocalRequest } from './http/ip';
 import { extractToken, requireAccount, requireScope } from './auth/ApiAuth';
+import { requireVisibleConversation } from './auth/hiddenConversations';
 import { IpcInvoker, unwrapIpcResult } from './IpcInvoker';
 import { AccountDirectory } from './AccountDirectory';
 import { RequestLog } from './http/RequestLog';
 import { BruteForceGuard, RateLimiter } from './http/RateLimiter';
 import { getApiSettingBool, getApiSettingNumber } from './settings';
+import { getMcpSettingBool } from '../mcp/settings';
 import { tr } from '../../shared/i18n';
 
 export const API_PREFIX = '/api/v1';
@@ -372,6 +374,7 @@ export class ApiRouter {
             const body = def.body ? parseOrThrow(def.body, input.body, false, 'body') : undefined;
 
             const ctx = this.buildContext(principal, params, query, body, requestId, input.ip, input.raw, input.binary);
+            await requireVisibleConversation(ctx);
             const result = await def.handler(ctx);
             if (result === RESPONSE_HANDLED) {
                 return { status: input.raw?.res.statusCode || 200, payload: null, handled: true };
@@ -422,6 +425,9 @@ export class ApiRouter {
      * Calls a route without HTTP (plugins, tests). `target` = operationId or "METHOD /path".
      * Routes that return a stream (raw) cannot be called this way, except file routes (rawResponse.file) when the caller passes
      * `binary`: same handler, same permission checks / IPC; the only difference is that it receives FileContent (base64, ≤ maxBytes) instead of a stream.
+     *
+     * `surface` says which switch gates the call: 'api' (default: plugins, tests) needs api_enabled, 'mcp' (the MCP server)
+     * needs mcp_enabled and ignores api_enabled, so MCP keeps working while the HTTP API is switched off.
      */
     async invoke(target: string, input: {
         principal: Principal;
@@ -431,6 +437,7 @@ export class ApiRouter {
         requestId?: string;
         ip?: string;
         binary?: { maxBytes: number };
+        surface?: 'api' | 'mcp';
     }): Promise<{ status: number; payload: any }> {
         const requestId = input.requestId || randomUUID();
         let route: CompiledRoute | undefined = this.byOperationId.get(target);
@@ -455,7 +462,12 @@ export class ApiRouter {
             const err = new ApiError(400, 'VALIDATION_ERROR', tr('{{operationId}} chỉ gọi được qua HTTP', { operationId: route.operationId }));
             return { status: 400, payload: errorEnvelope(err, requestId) };
         }
-        if (!getApiSettingBool('api_enabled')) {
+        if (input.surface === 'mcp') {
+            if (!getMcpSettingBool('mcp_enabled')) {
+                const err = new ApiError(503, 'MCP_DISABLED', tr('Kết nối AI Agent (MCP) đang tắt (bật ở Công cụ → Kết nối AI Agent (MCP))'));
+                return { status: 503, payload: errorEnvelope(err, requestId) };
+            }
+        } else if (!getApiSettingBool('api_enabled')) {
             const err = new ApiError(503, 'API_DISABLED', tr('API đang tắt (bật ở Công cụ → Ứng dụng, API & Webhook → API)'));
             return { status: 503, payload: errorEnvelope(err, requestId) };
         }

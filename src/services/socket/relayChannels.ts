@@ -17,6 +17,9 @@ import { BOSS_URL_CHANGED_EVENT } from '../../shared/cloud/tunnelAddress';
 export const RELAY_CHANNELS: readonly string[] = Object.freeze([
   // ─── Messages / conversations (Zalo, Telegram: account id = zaloId) ───────────
   'event:message',
+  'event:callRecording', // local call recording message saved by the Boss (never sent to Zalo)
+  'event:messageTranscript', // AI transcript of a voice message / call recording (Boss → windows / employees)
+  'event:zaloCall', // Zalo voip events forwarded to employees (their own call window handles an outgoing call)
   'event:reaction',
   'event:telegramReaction',
   'event:messageEdited',
@@ -29,6 +32,7 @@ export const RELAY_CHANNELS: readonly string[] = Object.freeze([
   'event:localPath',
   'event:seen',
   'event:receipt', // received / read marks of sent messages (✓ / ✓✓ ticks)
+  'event:messageSentByAgent', // messages an AI agent sent through MCP ("AI gửi")
   'event:typing',
   'event:userPresence',
   'event:reminder',
@@ -40,6 +44,7 @@ export const RELAY_CHANNELS: readonly string[] = Object.freeze([
   'event:groupMemberAvatar',
   'event:telegramEntityHydrated',
   'event:forumTopicsChanged',
+  'event:telegramJoinRequests', // number of people waiting to join a Telegram group / channel
   'event:friendRequest',
   'event:friendRequestSent',
   'event:friendRequestRemoved',
@@ -168,6 +173,11 @@ export const BOSS_ONLY_CHANNELS: Readonly<Record<string, string>> = Object.freez
   'integration:webhook': 'Trigger workflow trên Boss; payload webhook thô, renderer không nghe → không gửi mọi nhân viên',
   'integration:posWebhook': 'Trigger workflow trên Boss; đơn / khách hàng từ phần mềm bán hàng, renderer không nghe → không gửi mọi nhân viên',
   'crm:tagChanged': 'Thẻ CRM (crm_tags) không còn UI nào hiển thị (Nhãn Local thay thế)',
+  'db:draftChanged': 'Nháp tin nhắn là dữ liệu riêng của từng máy (như Zalo PC): API / MCP ghi nháp vào máy Boss, nhân viên có nháp riêng trên máy mình',
+  'mcp:statusChanged': 'Trạng thái cổng MCP (đang chạy, lỗi cổng, số kết nối) của máy Boss: chỉ trang Kết nối AI trên máy này nghe, máy nhân viên không có trang đó',
+  'mcp:connectionSeen': 'AI agent vừa gọi lần đầu (hoặc đổi tên / phiên bản) vào máy Boss: chỉ trang Kết nối AI trên máy này cập nhật thẻ kết nối',
+  'mcp:approvalRequested': 'Thẻ duyệt tin AI muốn gửi (có cả nội dung tin): người duyệt là chủ máy Boss, không chuyển cho nhân viên',
+  'mcp:approvalResolved': 'Thẻ duyệt tin AI đã xong (đã gửi / từ chối / hết hạn): chỉ để đóng thẻ trên máy Boss',
 });
 
 /** Employee forwards to the renderer: every channel Boss relays or publishes directly (except control commands + Boss address changes). */

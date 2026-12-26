@@ -10,6 +10,7 @@ import { AI_MODEL_OPTIONS } from '../../../../shared/ai/aiModelCatalog';
 import { PLUGIN_AI_PLATFORM } from '../../../../shared/ai/pluginAiProvider';
 import { getAIPlatformMeta } from '@/components/integration/ai/aiPlatformMeta';
 import PublicAddressCard from '@/components/common/cloud/PublicAddressCard';
+import BotMenuHint from './BotMenuHint';
 
 // ─── Webhook URL field component ─────────────────────────────────────
 // The webhook address is view-only (all the ways to create an address, PublicAddressCard): turn it on / off / change it in
@@ -79,8 +80,8 @@ import { ThreadMessagesField } from './ThreadMessagesField';
 import { isTriggerType, isVarAvailable, upstreamNodeIds, VarNode } from './templateVars';
 import { pluginFieldsFor } from '../nodes/pluginNodes';
 import { retiredIntegrationOfNode, retiredStepMessage } from '../../../../shared/integrations/retiredIntegrations';
-import { AlertIcon, ArrowDownIcon, BellIcon, BellOffIcon, BookIcon, BotIcon, CalendarIcon, ChatIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, ClipboardIcon, ClipboardListIcon, ClockIcon, CloseIcon, CopyIcon, DatabaseIcon, DiamondIcon, EditIcon, EyeIcon, FilterIcon, FlagIcon, GlobeIcon, HardDriveIcon, HelpCircleIcon, ImageIcon, InboxIcon, InfoIcon, LightbulbIcon, LightningIcon, LinkIcon, MaximizeIcon, MessageSquareIcon, MinimizeIcon, PaletteIcon, PaperclipIcon, PlusIcon, RefreshIcon, SearchIcon, SendIcon, SettingsIcon, ShieldIcon, ShuffleIcon, SlidersIcon, StarIcon, SunIcon, TagIcon, TargetIcon, TrashIcon, UserIcon, UsersIcon } from '@/components/common/icons';
-import { tr } from '../../../../shared/i18n';
+import { AlertIcon, ArrowDownIcon, BellIcon, BellOffIcon, BookIcon, BotIcon, CalendarIcon, ChatIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, ClipboardIcon, ClipboardListIcon, ClockIcon, CloseIcon, CopyIcon, DatabaseIcon, DiamondIcon, EditIcon, EyeIcon, FilterIcon, FlagIcon, GlobeIcon, HardDriveIcon, HelpCircleIcon, ImageIcon, InboxIcon, InfoIcon, LightbulbIcon, LightningIcon, LinkIcon, MaximizeIcon, MessageSquareIcon, MinimizeIcon, PaletteIcon, PaperclipIcon, PlusIcon, RefreshIcon, SearchIcon, SendIcon, SettingsIcon, ShieldIcon, ShuffleIcon, SlidersIcon, StarIcon, SunIcon, TagIcon, TargetIcon, TrashIcon, UserIcon, UsersIcon, CloudIcon } from '@/components/common/icons';
+import { tr, trc } from '../../../../shared/i18n';
 import { getChannelLabel, getAvailableChannels } from '../../../../configs/channels/channelConfig';
 
 /** Channel choices for cross-channel nodes: only channels that are switched on (WhatsApp / Instagram stay hidden until their phases). */
@@ -198,8 +199,7 @@ interface LoadedLabelOption {
   source: 'local' | 'zalo';
   color?: string;        // Label color hex
   textColor?: string;    // Text color for contrast
-  emoji?: string;        // Emoji icon
-  name?: string;         // Clean name without emoji
+  name?: string;         // Label name (a label is name + colour, no emoji)
   pageIds?: string[];    // For local labels: which pages it's applied to
   pageId?: string;       // For zalo labels: which account it belongs to
   pageName?: string;     // Account display name
@@ -232,7 +232,7 @@ function cronToHuman(expr: string): string {
 
 // Phone / order code fields of the POS lookup nodes. An empty condition → the engine does not look up and returns found = false
 // (services/workflow/posLookupGuard.ts) because some platforms return unfiltered lists.
-const POS_PHONE_HINT = tr('Mặc định {{ $trigger.fromPhone }} = SĐT đã lưu của người nhắn (Zalo / Telegram, lưu ở Thông tin hội thoại hoặc CRM); khách tự gửi số thì chèn Nội dung tin nhắn.');
+const POS_PHONE_HINT = tr('Mặc định {{ $trigger.fromPhone }} = SĐT của người nhắn (số lưu ở Thông tin hội thoại hoặc CRM, WhatsApp có sẵn số); khách tự gửi số thì chèn Nội dung tin nhắn.');
 const POS_CUSTOMER_EMPTY_NOTE = tr('Ô trống → không tra cứu (found = false) để không trả về khách hàng khác.');
 const POS_ORDER_EMPTY_NOTE = tr('SĐT và mã đơn đều trống → không tra cứu (found = false) để không trả về đơn của khách khác.');
 
@@ -248,9 +248,9 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
     { key: 'targetChannel', label: tr('Kênh đích'), type: 'select', options: availableChannelOptions(), clearsKeyOnChange: ['targetAccountId', 'targetChatId'] },
     { key: 'targetAccountId', label: tr('Tài khoản gửi ở kênh đích'), type: 'account-picker', channelFromKey: 'targetChannel', placeholder: tr('Chọn tài khoản đích') },
     { key: 'targetChatId', label: tr('Chat nhận'), type: 'contact-picker', contactType: 'all', channelFromKey: 'targetChannel', accountIdFromKey: 'targetAccountId', placeholder: tr('Chọn chat thuộc tài khoản đích') },
-    { key: 'targetThreadType', label: tr('Loại chat đích'), type: 'select', options: [{ value: '0', label: tr('Cá nhân / chat thường') }, { value: '1', label: tr('Nhóm (Zalo)') }], desc: tr('Chỉ dùng cho Zalo; Telegram và Facebook tự nhận diện chat.'), advanced: true },
+    { key: 'targetThreadType', label: tr('Loại chat đích'), type: 'select', options: [{ value: '0', label: tr('Cá nhân / chat thường') }, { value: '1', label: tr('Nhóm (Zalo)') }], desc: tr('Chỉ dùng cho Zalo; các kênh khác tự nhận diện chat.'), advanced: true },
     { key: 'companionText', label: tr('Tin nhắn gửi kèm'), type: 'textarea', placeholder: tr('Không bắt buộc — được gửi thành tin riêng sau tin gốc'), desc: tr('Giữ nguyên tin gốc; nội dung này luôn được gửi thành tin nhắn riêng.'), advanced: true, templateVars: ['$trigger.content'] },
-    { key: 'info', label: tr('Quy tắc chuyển tiếp'), type: 'info', desc: tr('Text, ảnh, video và file đã tải về được gửi lại giữa mọi kênh. Nếu media chưa có file local thì chỉ có thể native-forward trong cùng tài khoản và cùng kênh.') },
+    { key: 'info', label: tr('Quy tắc chuyển tiếp'), type: 'info', desc: tr('Chữ, ảnh, video, tin thoại và file được gửi lại giữa mọi kênh; file chưa tải về máy thì workflow chờ tối đa 30 giây. Instagram chỉ nhận ảnh, video, âm thanh và tin chữ tối đa 1000 ký tự. Sticker Zalo chỉ gửi được sang Zalo.') },
   ],
   'trigger.message': [
     {
@@ -328,7 +328,7 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
         { value: 'image',   label: tr('Hình ảnh') },
         { value: 'sticker', label: tr('Sticker') },
         { value: 'file',    label: tr('Tệp') },
-        { value: 'voice',   label: tr('Ghi âm') },
+        { value: 'voice',   label: trc('loại tin', 'Ghi âm') },
         { value: 'video',   label: tr('Video') },
         { value: 'link',    label: tr('Liên kết') },
         { value: 'other',   label: tr('Khác') },
@@ -848,13 +848,13 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
     {
       key: 'message', label: tr('Nội dung chuyển tiếp'), type: 'textarea',
       placeholder: '{{ $trigger.content }}',
-      desc: tr('Nội dung tin nhắn sẽ gửi đi. Dùng {{ $trigger.content }} để lấy nội dung từ tin nhắn trigger.'),
+      desc: tr('Để trống thì dùng chữ của tin gốc. Ảnh, video, tin thoại, file, sticker của tin gốc luôn được gửi kèm.'),
       templateVars: ['$trigger.content'],
     },
     {
-      key: 'msgId', label: tr('ID tin nhắn gốc (tham khảo)'), type: 'text',
+      key: 'msgId', label: tr('ID tin nhắn gốc'), type: 'text',
       placeholder: '{{ $trigger.msgId }}',
-      desc: tr('ID tin nhắn gốc - chỉ để tham chiếu, không dùng cho forward API.'),
+      desc: tr('Tin cần chuyển tiếp. Để trống là tin vừa kích hoạt workflow.'),
       templateVars: ['$trigger.msgId'],
       advanced: true,
     },
@@ -1031,7 +1031,7 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
         { value: 'in_list',      label: tr('Là một trong các giá trị (cách nhau dấu phẩy)') },
         { value: 'not_contains', label: tr('Không chứa chuỗi') },
         { value: 'equals',       label: tr('= Bằng chính xác') },
-        { value: 'not_equals',   label: tr('Khác') },
+        { value: 'not_equals',   label: tr('≠ Khác') },
         { value: 'starts_with',  label: tr('Bắt đầu bằng') },
         { value: 'ends_with',    label: tr('Kết thúc bằng') },
         { value: 'greater_than', label: tr('> Lớn hơn (số)') },
@@ -1607,7 +1607,7 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
     },
     {
       key: 'message', label: tr('Nội dung thông báo'), type: 'textarea',
-      placeholder: tr('🔔 Tin nhắn mới từ {{ $trigger.fromName }}:\n{{ $trigger.content }}'),
+      placeholder: tr('Tin nhắn mới từ {{ $trigger.fromName }}:\n{{ $trigger.content }}'),
       desc: tr('Nội dung tin nhắn gửi qua Telegram. Để trống sẽ dùng kết quả văn bản từ node phía trước. Hỗ trợ HTML đơn giản (<b>bold</b>, <i>italic</i>).'),
       templateVars: ['$trigger.fromName', '$trigger.content', '$trigger.fromId', '$date.now'],
     },
@@ -1631,7 +1631,7 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
     },
     {
       key: 'message', label: tr('Nội dung thông báo'), type: 'textarea',
-      placeholder: tr('📩 **{{ $trigger.fromName }}** vừa nhắn:\n> {{ $trigger.content }}'),
+      placeholder: tr('**{{ $trigger.fromName }}** vừa nhắn:\n> {{ $trigger.content }}'),
       desc: tr('Nội dung gửi vào kênh Discord. Hỗ trợ định dạng Markdown (**bold**, *italic*, > quote).'),
       templateVars: ['$trigger.fromName', '$trigger.content', '$trigger.fromId', '$date.now'],
     },
@@ -1658,7 +1658,7 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
     },
     {
       key: 'subject', label: tr('Tiêu đề email'), type: 'text',
-      placeholder: tr('🔔 Tin nhắn mới từ {{ $trigger.fromName }}'),
+      placeholder: tr('Tin nhắn mới từ {{ $trigger.fromName }}'),
       desc: tr('Tiêu đề hiển thị trong hộp thư.'),
       templateVars: ['$trigger.fromName', '$date.today'],
     },
@@ -2401,13 +2401,13 @@ export const CONFIG_SCHEMA: Record<string, Field[]> = {
     {
       key: 'message', label: tr('Nội dung gửi lại'), type: 'textarea',
       placeholder: '{{ $trigger.content }}',
-      desc: tr('Node này chỉ gửi lại văn bản. Dùng “Chuyển tiếp đa kênh” khi cần chuyển cả tin gốc, ảnh, video hoặc file.'),
+      desc: tr('Để trống thì dùng chữ của tin gốc. Ảnh, video, tin thoại, file của tin gốc luôn được gửi kèm. Muốn gửi sang kênh khác thì dùng “Chuyển tiếp đa kênh”.'),
       templateVars: ['$trigger.content'],
     },
     {
-      key: 'messageId', label: tr('ID tin nhắn gốc (không dùng)'), type: 'text',
+      key: 'messageId', label: tr('ID tin nhắn gốc'), type: 'text',
       placeholder: '{{ $trigger.messageId }}',
-      desc: tr('Được giữ để tương thích workflow cũ. Node này không có API forward gốc; hãy dùng “Chuyển tiếp đa kênh”.'),
+      desc: tr('Tin cần gửi lại. Để trống là tin vừa kích hoạt workflow.'),
       templateVars: ['$trigger.messageId'],
       advanced: true,
     },
@@ -3102,7 +3102,7 @@ function channelNodeSchemas(prefix: 'wa' | 'ig', channel: 'whatsapp' | 'instagra
     });
     out['wa.action.forward'] = [
       chat(tr('Từ hội thoại')), messageId(tr('ID tin nhắn')),
-      { key: 'targetThreadIds', label: tr('Chuyển đến'), type: 'contact-picker', contactType: 'all', contactMode: 'multi', channel, desc: tr('Chọn một hoặc nhiều hội thoại nhận tin.') },
+      { key: 'targetThreadIds', label: tr('Chuyển đến hội thoại'), type: 'contact-picker', contactType: 'all', contactMode: 'multi', channel, desc: tr('Chọn một hoặc nhiều hội thoại nhận tin.') },
     ];
     const members = (label: string): Field[] => [
       chat(tr('Nhóm')),
@@ -3807,7 +3807,7 @@ function LabelPickerModal({
                     : 'border-transparent text-muted-foreground hover:text-foreground/80 hover:bg-muted/30'
                 }`}
               >
-                <span>☁️</span>
+                <span><CloudIcon className="w-4 h-4" /></span>
                 <span>{tr('Nhãn Zalo')}</span>
                 {zaloOpts.length > 0 && (
                   <span className={`text-xs px-2 py-0.5 rounded-full ${
@@ -3882,7 +3882,7 @@ function LabelPickerModal({
                           className="text-xs px-2.5 py-1 rounded-md font-medium shadow-sm"
                           style={{ backgroundColor: bgColor, color: textColor }}
                         >
-                          {opt.emoji || '🏷️'} {opt.name}
+                          {opt.name}
                         </span>
 
                         {/* Account info - show when viewing all (for both Local and Zalo) */}
@@ -4046,7 +4046,6 @@ function LabelPickerField({
                       )}
                     </span>
                   )}
-                  <span className="text-xs">{opt?.emoji || '🏷️'}</span>
                   <span>{opt?.name || v}</span>
                   <button
                     type="button"
@@ -4617,15 +4616,13 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
         locals.forEach((l: any) => {
           if (!l?.id) return;
           const name = l.name || `Label #${l.id}`;
-          const emoji = l.emoji || '🏷️';
           const pageIds = l.page_ids ? l.page_ids.split(',').filter(Boolean) : [];
           opts.push({
             value: `local:${l.id}`,
-            label: tr('{{emoji}} {{name}} (Local)', { emoji, name }),
+            label: tr('{{name}} (Local)', { name }),
             source: 'local',
             color: l.color || '#14b8a6',
             textColor: l.text_color || '#ffffff',
-            emoji,
             name,
             pageIds,
           });
@@ -4644,13 +4641,11 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
             labels.forEach((l: any) => {
               if (l?.id === undefined || l?.id === null) return;
               const text = l.text || `Label #${l.id}`;
-              const emoji = l.emoji || '🏷️';
               opts.push({
                 value: `zalo:${acc.zalo_id}:${l.id}`,
-                label: `${emoji} ${text} (Zalo - ${acc.full_name || acc.zalo_id})`,
+                label: `${text} (Zalo - ${acc.full_name || acc.zalo_id})`,
                 source: 'zalo',
                 color: l.color || '#a855f7',
-                emoji,
                 name: text,
                 pageId: acc.zalo_id,
                 pageName: acc.full_name || acc.zalo_id,
@@ -5320,6 +5315,9 @@ export default function NodeConfigPanel({ node, nodes, edges, onConfigChange, on
             <LightbulbIcon className="w-3.5 h-3.5" />
             <span>{field.hint}</span>
           </div>
+        )}
+        {node.type === 'tgbot.trigger.command' && field.key === 'command' && (
+          <BotMenuHint config={config} workflowId={workflowId} pageIds={workflowPageIds} nodes={nodes} edges={edges} />
         )}
       </div>
     );

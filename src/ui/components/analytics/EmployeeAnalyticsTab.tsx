@@ -9,7 +9,8 @@ import PageLoading, { Spinner } from '@/components/common/PageLoading';
 import { toLocalMediaUrl } from '@/lib/media/localMedia';
 import { addLocalDays } from '../../../shared/analytics/localTimeBuckets';
 import { ActivityIcon, ChartIcon, ChatIcon, ClipboardListIcon, ClockIcon, FolderIcon, InboxIcon, InfoIcon, PieChartIcon, RefreshIcon, TrendingUpIcon, UsersIcon } from '@/components/common/icons';
-import { tr, appLocale } from '../../../shared/i18n';
+import { tr, trc, appLocale } from '../../../shared/i18n';
+import { csvLine } from '@/lib/app/csvExport';
 import { rem, scalePx, useUiScale } from '@/lib/app/uiScale';
 
 // Radar metric ids stay Vietnamese (compared in radarData); the axis shows the name in the UI language
@@ -244,7 +245,8 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
 
   // ── Response distribution per employee ─────────────────────────
   const responseDistChart = useMemo(() => {
-    const buckets = ['<1m', '1-5m', '5-15m', '15-30m', '30-60m', '1-4h', '4-24h', '>24h'];
+    // The relay only logs replies sent within 24 hours (HttpRelayService), so a '>24h' column would always be empty
+    const buckets = ['<1m', '1-5m', '5-15m', '15-30m', '30-60m', '1-4h', '4-24h'];
     const filtered = isAll
       ? responseDist
       : responseDist.filter(r => selectedIds.has(r.employee_id));
@@ -318,7 +320,7 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
       formatResponseTime(s.avg_response_time_ms), s.conversations_handled, s.total_online_hours,
     ]);
     rows.push([tr('TỔNG'), '', totals.messages_sent, '-', totals.conversations, totals.online_hours]);
-    const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+    const csv = [csvLine(headers), ...rows.map(r => csvLine(r))].join('\n');
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -392,7 +394,7 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
 
       {/* ── KPI Summary ──────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <KPICard icon={<UsersIcon className="w-4 h-4" />} label={tr('Nhân viên')} value={filteredComparison.length}
+        <KPICard icon={<UsersIcon className="w-4 h-4" />} label={trc('tên mục', 'Nhân viên')} value={filteredComparison.length}
           sub={tr('{{count}} hoạt động', { count: filteredComparison.filter(e => e.is_active).length })} color="blue" />
         <KPICard icon={<ChatIcon className="w-4 h-4" />} label={tr('Tổng tin gửi')} value={totals.messages_sent}
           sub={tr('{{periodDays}} ngày', { periodDays })} color="green" />
@@ -596,7 +598,7 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
                       <div className="bg-card border border-input rounded-xl px-3 py-2 text-xs shadow-xl">
                         <p className="text-foreground font-medium">{d.name}</p>
                         <p className={`font-bold ${d.avg_ms < 300000 ? 'text-green-400' : d.avg_ms < 900000 ? 'text-amber-400' : 'text-red-400'}`}>
-                          {trx('⏱️ TB: {{display}}', { display: d.display })}
+                          {trx('TB: {{display}}', { display: d.display })}
                         </p>
                       </div>
                     );
@@ -704,7 +706,7 @@ export default function EmployeeAnalyticsTab({ sinceTs, untilTs, periodDays, zal
                       </div>
                     );
                   }} />
-                  <Bar dataKey="count" name={tr('Tin nhắn')} fill="#8b5cf6" radius={[3, 3, 0, 0]} maxBarSize={18} />
+                  <Bar dataKey="count" name={trc('tên mục', 'Tin nhắn')} fill="#8b5cf6" radius={[3, 3, 0, 0]} maxBarSize={18} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

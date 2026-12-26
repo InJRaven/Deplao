@@ -18,14 +18,14 @@ export function PolicyPanel() {
       <Card>
         <SectionTitle>{tr('1. Mục đích sử dụng hợp pháp')}</SectionTitle>
         <Paragraph>
-          {trx('Deplao là phần mềm hỗ trợ quản lý giao tiếp trên các nền tảng Zalo, Facebook, Telegram dành cho mục đích<0> kinh doanh hợp pháp</0>, chăm sóc khách hàng và Tự động hoá quy trình làm việc. Phần mềm <1>không được thiết kế</1> và <2>không khuyến khích sử dụng</2> cho các hành vi:', { 0: <strong className="text-foreground font-semibold" />, 1: <strong className={"text-foreground"} />, 2: <strong className={"text-foreground"} /> })}
+          {trx('Deplao là phần mềm hỗ trợ quản lý giao tiếp trên các nền tảng Zalo, Facebook, Telegram, WhatsApp, Instagram dành cho mục đích<0> kinh doanh hợp pháp</0>, chăm sóc khách hàng và Tự động hoá quy trình làm việc. Phần mềm <1>không được thiết kế</1> và <2>không khuyến khích sử dụng</2> cho các hành vi:', { 0: <strong className="text-foreground font-semibold" />, 1: <strong className={"text-foreground"} />, 2: <strong className={"text-foreground"} /> })}
         </Paragraph>
         <BulletList items={[
           tr('Gửi tin nhắn spam, quảng cáo hàng loạt không có sự đồng ý của người nhận'),
           tr('Thu thập thông tin cá nhân trái phép'),
           tr('Phát tán nội dung vi phạm pháp luật, nội dung khiêu dâm, bạo lực'),
           tr('Lừa đảo, gian lận, hoặc bất kỳ hành vi vi phạm pháp luật Việt Nam nào'),
-          tr('Vi phạm Điều khoản dịch vụ của Zalo, Facebook, Telegram'),
+          tr('Vi phạm Điều khoản dịch vụ của Zalo, Facebook, Telegram, WhatsApp, Instagram'),
         ]} />
       </Card>
 
@@ -37,6 +37,7 @@ export function PolicyPanel() {
           tr('<strong class="text-foreground">Phiên Zalo</strong>: Cookie phiên Zalo được mã hóa AES và lưu cục bộ, chỉ dùng để duy trì kết nối Zalo từ máy bạn.'),
           tr('<strong class="text-foreground">Tin nhắn tự xoá trên Zalo</strong>: khi hội thoại bật "Tự xoá tin nhắn", Zalo xoá tin trên các thiết bị Zalo nhưng Deplao <em>vẫn giữ</em> bản đã lưu trên máy bạn (và trong bản sao lưu nếu có).'),
           tr('<strong class="text-foreground">Đám mây và Public API là tuỳ chọn, mặc định tắt</strong>: lưu media, sao lưu dữ liệu lên Cloudflare R2 hoặc Google Drive chỉ chạy khi bạn tự kết nối tài khoản Cloudflare / Google <em>của chính bạn</em> và bật tính năng (bản sao lưu cơ sở dữ liệu được mã hoá ngay trên máy trước khi tải lên). Public API chạy ngay trên máy bạn và chỉ gọi được bằng API key do bạn tạo.'),
+          tr('<strong class="text-foreground">Kết nối AI Agent (MCP) là tuỳ chọn, mặc định tắt</strong>: khi bạn bật và nối một AI agent (Claude, Cursor…), agent đó đọc nội dung chat bạn cho phép rồi gửi tới nhà cung cấp AI <em>do bạn chọn</em>, theo điều khoản của nhà cung cấp đó; Deplao không gửi gì về máy chủ của chúng tôi. Mỗi agent có token riêng, thu hồi được một chạm; nhật ký chỉ ghi AI đã gọi công cụ nào, không lưu nội dung tin nhắn.'),
         ]} />
       </Card>
 

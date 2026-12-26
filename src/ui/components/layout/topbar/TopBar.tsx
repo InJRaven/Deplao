@@ -21,11 +21,11 @@ import { useEmployeeResync } from '@/hooks/accounts/useEmployeeResync';
 import { useQuickErpAccess } from '@/hooks/erp/useQuickErpAccess';
 import { useUpcomingEvents } from '@/hooks/erp/useUpcomingEvents';
 import NotificationCenter from '@/components/erp/notifications/NotificationCenter';
-import { AlertIcon, BellOffIcon, KeyIcon, MonitorIcon, PluginIcon, RefreshIcon, StarIcon } from '@/components/common/icons';
+import { AlertIcon, BellOffIcon, EyeIcon, KeyIcon, MonitorIcon, PluginIcon, RefreshIcon, StarIcon } from '@/components/common/icons';
 import BrandLogo from '@/components/common/brand/BrandLogo';
 // App icon (same file the installers use), so the top bar follows when the icon changes
 import deplaoLogo from '../../../../../resources/icons/icon_128.png';
-import { COMMUNITY_TELEGRAM_URL, GITHUB_REPO_URL } from '@/lib/app/appLinks';
+import { COMMUNITY_TELEGRAM_URL, GITHUB_REPO_URL, USER_GUIDE_URL } from '@/lib/app/appLinks';
 import { useInAppNotifyStore } from '@/store/chat/inAppNotifyStore';
 import { summarizeInAppNotify } from '@/lib/chat/notifications/inAppNotify';
 import FeatureLauncherPanel from './FeatureLauncherPanel';
@@ -594,7 +594,7 @@ export default function TopBar() {
               <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
                 connectionBadge === 'online' ? 'bg-green-400'
                   : connectionBadge === 'recovering' ? 'bg-amber-400 animate-pulse'
-                  : 'bg-red-400 animate-pulse'
+                  : 'bg-red-400'
               }`} />
               <span className={`text-11 ${
                 connectionBadge === 'recovering' ? 'text-amber-500'
@@ -758,7 +758,12 @@ export default function TopBar() {
                         <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                         {tr('Đang kết nối...')}
                       </>
-                    ) : tr('🔌 Kết nối lại')}
+                    ) : (
+                      <>
+                        <RefreshIcon className="size-3.5" />
+                        {tr('Kết nối lại')}
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
@@ -769,7 +774,8 @@ export default function TopBar() {
         {/* Boss preview mode indicator */}
         {empMode !== 'employee' && previewEmployee && (
           <div className="flex items-center gap-1.5 ml-2 px-2 py-0.5 rounded-full bg-amber-900/40 border border-amber-600/40">
-            <span className="text-11 text-amber-300">{trx('👁 Đang xem: {{display_name}}', { display_name: previewEmployee.display_name })}</span>
+            <EyeIcon className="size-3.5 shrink-0 text-amber-300" />
+            <span className="text-11 text-amber-300">{trx('Đang xem: {{display_name}}', { display_name: previewEmployee.display_name })}</span>
           </div>
         )}
       </div>
@@ -911,7 +917,7 @@ export default function TopBar() {
         <button
           onClick={() => ipc.shell?.openExternal(GITHUB_REPO_URL)}
           className="w-9 h-9 flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-yellow-400 transition-colors relative group/gh press-sm"
-          title={tr('Star Deplao trên GitHub\nDự án mã nguồn mở - Ủng hộ team bằng cách ghé thăm và thả sao nhé!')}
+          title={tr('Star Deplao trên GitHub\nDự án mã nguồn công khai - Ủng hộ team bằng cách ghé thăm và thả sao nhé!')}
         >
           <span className="relative">
             {/* GitHub icon */}
@@ -938,7 +944,8 @@ export default function TopBar() {
             title={tr('Thêm (cỡ chữ, ngôn ngữ, hướng dẫn, báo lỗi)')}
           >
             {(hasNewAffiliate || !communitySeen) && (
-              <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full animate-pulse z-10" />
+              // Still, not pulsing: it stays for days, and an endless animation keeps a quarter of a CPU core busy
+              <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full z-10" />
             )}
             <svg width="0.875rem" height="0.875rem" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="12" cy="12" r="1.5"/>
@@ -988,12 +995,11 @@ export default function TopBar() {
               {/* UI language (display settings, next to the font size); picking one reloads the window */}
               <LanguagePicker variant="menu" heading onPicked={() => setMoreOpen(false)} />
 
-              {/* User guide */}
+              {/* User guide: the docs on the website */}
               <button
                 onClick={() => {
                   setMoreOpen(false);
-                  window.dispatchEvent(new CustomEvent('nav:view', { detail: { view: 'settings' } }));
-                  setTimeout(() => window.dispatchEvent(new CustomEvent('nav:settings', { detail: { tab: 'introduction', subtab: 'overview' } })), 80);
+                  ipc.shell?.openExternal(USER_GUIDE_URL);
                 }}
                 className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-foreground/80 hover:bg-muted hover:text-blue-400 transition-colors text-left"
               >

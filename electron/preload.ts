@@ -2,10 +2,40 @@ import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 import type { TelegramForumTopicContext } from '../src/models/telegram/telegram';
 // import type: the preload does not require other files at runtime (channel constants are type-checked with typeof below).
 import type { CloudflareIpc, CLOUD_CHANGED_EVENT, CLOUD_CLEANUP_PROGRESS_EVENT, CLOUD_RESTORE_PROGRESS_EVENT } from '../src/shared/cloud/cloudContracts';
+import type { MCP_EVENTS, MCP_IPC } from '../src/shared/mcp/types';
+import type { MINI_APP_PAGE_FAILED_CHANNEL } from '../src/shared/telegram/telegramMiniApp';
 
 // ─── Cloudflare (Internet & Cloud): 'cloudflare:*' channels, see electron/ipc/cloud/cloudflareIpc.ts ───────────
 // Token / backup passwords only flow one way, renderer → main (connect, setPassphrase, restore…), and never come back.
 const CLOUD_EVENT_CHANNELS: [typeof CLOUD_CHANGED_EVENT, typeof CLOUD_RESTORE_PROGRESS_EVENT, typeof CLOUD_CLEANUP_PROGRESS_EVENT] = ['cloudflare:changed', 'cloudflare:restoreProgress', 'cloudflare:cleanupProgress'];
+// ─── AI agents (MCP): 'mcp:*' channels. Literals are checked against the contract (src/shared/mcp/types.ts) with `satisfies`,
+// so a renamed channel fails to compile here instead of silently breaking the page.
+const MCP_CH = {
+  status: 'mcp:status',
+  setEnabled: 'mcp:setEnabled',
+  setSetting: 'mcp:settings:set',
+  connectionsList: 'mcp:connections:list',
+  connectionsCreate: 'mcp:connections:create',
+  connectionsUpdate: 'mcp:connections:update',
+  connectionsRevoke: 'mcp:connections:revoke',
+  connectionsRotate: 'mcp:connections:rotate',
+  connectionsRevokeAll: 'mcp:connections:revokeAll',
+  logsList: 'mcp:logs:list',
+  clientsList: 'mcp:clients:list',
+  clientsSaveMcpb: 'mcp:clients:saveMcpb',
+  clientsOpenLink: 'mcp:clients:openLink',
+  clientsConfigure: 'mcp:clients:configure',
+  clientsUnconfigure: 'mcp:clients:unconfigure',
+  approvalsList: 'mcp:approvals:list',
+  approvalsDecide: 'mcp:approvals:decide',
+} as const satisfies typeof MCP_IPC;
+const MCP_EV = {
+  statusChanged: 'mcp:statusChanged',
+  connectionSeen: 'mcp:connectionSeen',
+  approvalRequested: 'mcp:approvalRequested',
+  approvalResolved: 'mcp:approvalResolved',
+} as const satisfies typeof MCP_EVENTS;
+const MCP_EVENT_CHANNELS: readonly string[] = Object.values(MCP_EV);
 // WhatsApp / Instagram: one generic bridge per channel ('wa:*' / 'ig:*' handlers, events on 'wa:event' / 'ig:event').
 /** Method names a channel bridge may invoke: a letter, then letters / digits (no ':' or tricks reaching other channels). */
 const CHANNEL_BRIDGE_METHOD = /^[A-Za-z][A-Za-z0-9]*$/;
@@ -226,6 +256,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getStatus: (zaloId: string) => ipcRenderer.invoke('zalo:mobileSync:status', { zaloId }),
     getOfflineGaps: () => ipcRenderer.invoke('zalo:mobileSync:offlineGaps'),
     dismissOfflineGap: (zaloId: string) => ipcRenderer.invoke('zalo:mobileSync:dismissOfflineGap', { zaloId }),
+  },
+
+  // ─── Zalo calls: start a 1-1 voice call (the call window does the rest), step-0 probe, the last call events ─────
+  zaloCall: {
+    start: (params: { zaloId: string; peerId: string; peerName?: string; peerAvatar?: string; video?: boolean }) => ipcRenderer.invoke('zaloCall:start', params),
+    probe: (params: { zaloId: string; peerId: string; video?: boolean; ring?: boolean; holdMs?: number }) => ipcRenderer.invoke('zaloCall:probe', params),
+    recentEvents: (zaloId?: string) => ipcRenderer.invoke('zaloCall:recentEvents', { zaloId }),
+    deleteRecording: (params: { zaloId: string; threadId: string; msgId: string }) => ipcRenderer.invoke('zaloCall:deleteRecording', params),
+    /** Cài đặt → Cuộc gọi: all call settings (employee machines read the Boss's settings through the proxy). */
+    getSettings: () => ipcRenderer.invoke('zaloCall:getSettings'),
+    setSettings: (patch: any) => ipcRenderer.invoke('zaloCall:setSettings', patch),
+    /** Pick a custom ringtone audio file; main copies it into the app data folder. */
+    pickRingtone: () => ipcRenderer.invoke('zaloCall:pickRingtone'),
   },
 
   // ─── Zalo API ────────────────────────────────────────────────────
@@ -662,6 +705,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getAccountAssistants: (zaloId: string) => ipcRenderer.invoke('ai:getAccountAssistants', { zaloId }),
     getUsageLogs:  (opts?: any) => ipcRenderer.invoke('ai:getUsageLogs', opts || {}),
     getUsageStats: (opts?: any) => ipcRenderer.invoke('ai:getUsageStats', opts || {}),
+    getMessageTranscript: (params: { zaloId: string; msgId: string }) => ipcRenderer.invoke('ai:getMessageTranscript', params),
+    transcribeMessage: (params: { zaloId: string; threadId: string; msgId: string; force?: boolean }) => ipcRenderer.invoke('ai:transcribeMessage', params),
     // AI Conversations
     getOrCreateConversation: (params: any) => ipcRenderer.invoke('ai:getOrCreateConversation', params),
     getConversationMessages: (params: any) => ipcRenderer.invoke('ai:getConversationMessages', params),
@@ -776,6 +821,33 @@ contextBridge.exposeInMainWorld('electronAPI', {
     webhookDeliveries: (id: string, status?: string, limit?: number) => ipcRenderer.invoke('api:webhooks:deliveries', { id, status, limit }),
     retryDelivery:     (deliveryId: string) => ipcRenderer.invoke('api:webhooks:retry', { deliveryId }),
     eventTypes:        () => ipcRenderer.invoke('api:events:types'),
+  },
+  // ─── AI agents (MCP) (Tools → Kết nối AI Agent): see src/shared/mcp/types.ts ─────────────
+  mcp: {
+    status:               () => ipcRenderer.invoke(MCP_CH.status),
+    setEnabled:           (enabled: boolean) => ipcRenderer.invoke(MCP_CH.setEnabled, { enabled }),
+    setSetting:           (key: string, value: string) => ipcRenderer.invoke(MCP_CH.setSetting, { key, value }),
+    connectionsList:      (includeRevoked?: boolean) => ipcRenderer.invoke(MCP_CH.connectionsList, { includeRevoked }),
+    connectionsCreate:    (input: any) => ipcRenderer.invoke(MCP_CH.connectionsCreate, input),
+    connectionsUpdate:    (id: string, patch: any) => ipcRenderer.invoke(MCP_CH.connectionsUpdate, { id, patch }),
+    connectionsRevoke:    (id: string) => ipcRenderer.invoke(MCP_CH.connectionsRevoke, { id }),
+    connectionsRotate:    (id: string) => ipcRenderer.invoke(MCP_CH.connectionsRotate, { id }),
+    connectionsRevokeAll: () => ipcRenderer.invoke(MCP_CH.connectionsRevokeAll),
+    logsList:             (query?: { connectionId?: string; limit?: number; sinceMs?: number; sent?: boolean }) => ipcRenderer.invoke(MCP_CH.logsList, query || {}),
+    clientsList:          () => ipcRenderer.invoke(MCP_CH.clientsList),
+    clientsSaveMcpb:      () => ipcRenderer.invoke(MCP_CH.clientsSaveMcpb),
+    clientsOpenLink:      (agentId: string, link: string) => ipcRenderer.invoke(MCP_CH.clientsOpenLink, { agentId, link }),
+    clientsConfigure:     (agentId: string, token: string) => ipcRenderer.invoke(MCP_CH.clientsConfigure, { agentId, token }),
+    clientsUnconfigure:   (agentId: string) => ipcRenderer.invoke(MCP_CH.clientsUnconfigure, { agentId }),
+    approvalsList:        () => ipcRenderer.invoke(MCP_CH.approvalsList),
+    approvalsDecide:      (decision: any) => ipcRenderer.invoke(MCP_CH.approvalsDecide, decision),
+    /** Push events (MCP_EVENTS). Returns the unsubscribe function. */
+    on: (channel: string, callback: (payload: any) => void): (() => void) => {
+      if (!MCP_EVENT_CHANNELS.includes(channel)) return () => {};
+      const subscription = (_event: any, payload: any) => callback(payload);
+      ipcRenderer.on(channel, subscription);
+      return () => { ipcRenderer.removeListener(channel, subscription); };
+    },
   },
   // ─── Plugin ───────────────────────────────────────────────────────
   plugins: {
@@ -892,7 +964,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     isBotPolling:   (params: any) => ipcRenderer.invoke('telegram:isBotPolling', params),
     sendMessage:    (params: any) => ipcRenderer.invoke('telegram:sendMessage', params),
     sendPhoto:      (params: any) => ipcRenderer.invoke('telegram:sendPhoto', params),
-    sendPhotoAlbum: (params: { accountId: string; chatId: string; photoPaths: string[]; caption?: string }) => ipcRenderer.invoke('telegram:sendPhotoAlbum', params),
+    sendPhotoAlbum: (params: { accountId: string; chatId: string; photoPaths: string[]; caption?: string; replyToMessageId?: string }) => ipcRenderer.invoke('telegram:sendPhotoAlbum', params),
     sendVideo:      (params: any) => ipcRenderer.invoke('telegram:sendVideo', params),
     sendDocument:   (params: any) => ipcRenderer.invoke('telegram:sendDocument', params),
     sendAudio:      (params: any) => ipcRenderer.invoke('telegram:sendAudio', params),
@@ -904,9 +976,30 @@ contextBridge.exposeInMainWorld('electronAPI', {
     deleteMessage:  (params: any) => ipcRenderer.invoke('telegram:deleteMessage', params),
     addReaction:    (params: any) => ipcRenderer.invoke('telegram:addReaction', params),
     pinMessage:     (params: any) => ipcRenderer.invoke('telegram:pinMessage', params),
+    unpinChatMessage:(params: any) => ipcRenderer.invoke('telegram:unpinChatMessage', params),
     sendPoll:       (params: any) => ipcRenderer.invoke('telegram:sendPoll', params),
     editMessage:    (params: any) => ipcRenderer.invoke('telegram:editMessage', params),
     getActiveBots:  () => ipcRenderer.invoke('telegram:getActiveBots'),
+    getBotMenu:     (params: { accountId: string; cached?: boolean }) => ipcRenderer.invoke('telegram:getBotMenu', params),
+    saveBotMenu:    (params: any) => ipcRenderer.invoke('telegram:saveBotMenu', params),
+    // Groups and channels: same names as telegramUser below
+    getGroupInfo:      (params: any) => ipcRenderer.invoke('telegram:getGroupInfo', params),
+    getGroupMembers:   (params: any) => ipcRenderer.invoke('telegram:getGroupMembers', params),
+    getChatSettings:   (params: any) => ipcRenderer.invoke('telegram:getChatSettings', params),
+    getGroupAdminDetails:(params: any) => ipcRenderer.invoke('telegram:getGroupAdminDetails', params),
+    getGroupMemberStatus:(params: any) => ipcRenderer.invoke('telegram:getGroupMemberStatus', params),
+    editChatTitle:     (params: any) => ipcRenderer.invoke('telegram:editChatTitle', params),
+    editChatAbout:     (params: any) => ipcRenderer.invoke('telegram:editChatAbout', params),
+    editChatPhoto:     (params: any) => ipcRenderer.invoke('telegram:editChatPhoto', params),
+    exportChatInvite:  (params: any) => ipcRenderer.invoke('telegram:exportChatInvite', params),
+    revokeInviteLink:  (params: any) => ipcRenderer.invoke('telegram:revokeInviteLink', params),
+    updateChatSetting: (params: any) => ipcRenderer.invoke('telegram:updateChatSetting', params),
+    setAdminRights:    (params: any) => ipcRenderer.invoke('telegram:setAdminRights', params),
+    setMemberRank:     (params: any) => ipcRenderer.invoke('telegram:setMemberRank', params),
+    restrictMember:    (params: any) => ipcRenderer.invoke('telegram:restrictMember', params),
+    deleteChatUser:    (params: any) => ipcRenderer.invoke('telegram:deleteChatUser', params),
+    unblockGroupMember:(params: any) => ipcRenderer.invoke('telegram:unblockGroupMember', params),
+    leaveChat:         (params: any) => ipcRenderer.invoke('telegram:leaveChat', params),
   },
 
   // ─── Telegram User (MTProto) ────────────────────────────────────────────
@@ -975,6 +1068,28 @@ contextBridge.exposeInMainWorld('electronAPI', {
     setHistoryTtl:     (params: any) => ipcRenderer.invoke('telegramUser:setHistoryTtl', params),
     deleteChat:        (params: any) => ipcRenderer.invoke('telegramUser:deleteChat', params),
     inviteUsers:       (params: any) => ipcRenderer.invoke('telegramUser:inviteUsers', params),
+    // Group management: settings, links, requests, admins, restricted members, recent actions (shared/telegram/groupManageApi.ts)
+    updateChatSetting: (params: any) => ipcRenderer.invoke('telegramUser:updateChatSetting', params),
+    getReactionCatalog:(params: any) => ipcRenderer.invoke('telegramUser:getReactionCatalog', params),
+    upgradeGroup:      (params: any) => ipcRenderer.invoke('telegramUser:upgradeGroup', params),
+    getInviteLinks:    (params: any) => ipcRenderer.invoke('telegramUser:getInviteLinks', params),
+    getInviteLinkAdmins:(params: any) => ipcRenderer.invoke('telegramUser:getInviteLinkAdmins', params),
+    saveInviteLink:    (params: any) => ipcRenderer.invoke('telegramUser:saveInviteLink', params),
+    stopInviteLink:    (params: any) => ipcRenderer.invoke('telegramUser:stopInviteLink', params),
+    deleteInviteLink:  (params: any) => ipcRenderer.invoke('telegramUser:deleteInviteLink', params),
+    getInviteLinkMembers:(params: any) => ipcRenderer.invoke('telegramUser:getInviteLinkMembers', params),
+    getJoinRequests:   (params: any) => ipcRenderer.invoke('telegramUser:getJoinRequests', params),
+    reviewJoinRequests:(params: any) => ipcRenderer.invoke('telegramUser:reviewJoinRequests', params),
+    getGroupAdminDetails:(params: any) => ipcRenderer.invoke('telegramUser:getGroupAdminDetails', params),
+    getGroupMemberStatus:(params: any) => ipcRenderer.invoke('telegramUser:getGroupMemberStatus', params),
+    setAdminRights:    (params: any) => ipcRenderer.invoke('telegramUser:setAdminRights', params),
+    setMemberRank:     (params: any) => ipcRenderer.invoke('telegramUser:setMemberRank', params),
+    getRestrictedMembers:(params: any) => ipcRenderer.invoke('telegramUser:getRestrictedMembers', params),
+    restrictMember:    (params: any) => ipcRenderer.invoke('telegramUser:restrictMember', params),
+    unblockGroupMember:(params: any) => ipcRenderer.invoke('telegramUser:unblockGroupMember', params),
+    deleteMemberMessages:(params: any) => ipcRenderer.invoke('telegramUser:deleteMemberMessages', params),
+    transferOwnership: (params: any) => ipcRenderer.invoke('telegramUser:transferOwnership', params),
+    getAdminLog:       (params: any) => ipcRenderer.invoke('telegramUser:getAdminLog', params),
     getContacts:       (params: any) => ipcRenderer.invoke('telegramUser:getContacts', params),
     deleteContacts:    (params: any) => ipcRenderer.invoke('telegramUser:deleteContacts', params),
     getCallHistory:    (params: any) => ipcRenderer.invoke('telegramUser:getCallHistory', params),
@@ -1154,6 +1269,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   library: {
     getItems:    (params: any) => ipcRenderer.invoke('library:getItems', params),
     getItem:     (uuid: string) => ipcRenderer.invoke('library:getItem', { uuid }),
+    getSendPath: (uuid: string) => ipcRenderer.invoke('library:getSendPath', { uuid }),
     upload:      (params: any) => ipcRenderer.invoke('library:upload', params),
     deleteItem:  (uuid: string) => ipcRenderer.invoke('library:deleteItem', uuid),
     getFolders:  (params: { zaloId: string; ownerZaloIds?: string[]; type?: string }) => ipcRenderer.invoke('library:getFolders', params),
@@ -1165,6 +1281,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   on: (channel: string, callback: (...args: any[]) => void) => {
     const validChannels = [
       'event:message',
+      'event:callRecording',
+      'event:messageTranscript',
+      'event:zaloCall',
       'event:connected',
       'event:disconnected',
       'event:accountProfile',
@@ -1184,6 +1303,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       'event:userPresence',
       'event:telegramEntityHydrated',
       'event:forumTopicsChanged',
+      'event:telegramJoinRequests',
       'event:groupMemberAvatar',
       'event:friendRequest',
       'event:friendAccepted',
@@ -1198,6 +1318,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       'event:typing',
       'event:seen',
       'event:receipt',
+      'event:messageSentByAgent',
       'event:mediaProgress',
       'qr:update',
       'update:available',
@@ -1206,6 +1327,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       'update:error',
       'app:openThread',
       'app:openChatLink',
+      'app:miniAppPageFailed' satisfies typeof MINI_APP_PAGE_FAILED_CHANNEL,
       'app:windowFocus',
       'app:drawBadge',
       'log:entry',
@@ -1286,6 +1408,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       'db:starredMessageChanged',
       'db:contactFlagsChanged',
       'db:contactAliasChanged',
+      'db:draftChanged',
       'db:unreadChanged',
       'db:replyStateChanged',
       'db:conversationDeleted',
