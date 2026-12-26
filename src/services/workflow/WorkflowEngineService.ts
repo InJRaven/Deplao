@@ -46,6 +46,17 @@ import {
   forwardFileIndexes, forwardFileKind, forwardFiles, forwardWords, isPinOrContact, isViewOnce, zaloStickerId,
   type ForwardFile, type ForwardFileKind, type ForwardRow,
 } from './forwardSource';
+import { splitLongText } from '../zalo/splitLongText';
+
+/** Zalo drops text over ~2000 characters (splitLongText): send long text as several messages, return the first result. */
+async function sendZaloText(api: any, text: string, threadId: string, threadType: number): Promise<any> {
+  let first: any = null;
+  for (const part of splitLongText(String(text ?? ''))) {
+    const res = await api.sendMessage({ msg: part.msg }, threadId, threadType);
+    first ??= res;
+  }
+  return first;
+}
 
 // Loaded on first use: only the forward step sends to these two channels from here (their own steps live in ./families)
 const whatsAppSend = () => require('../whatsapp/send') as typeof import('../whatsapp/send');
@@ -2535,7 +2546,7 @@ class WorkflowEngineService {
                   } catch {}
                   const typingDelay = Math.min(Math.max(String(seg.content).length * 30, 800), 3000);
                   await new Promise(r => setTimeout(r, typingDelay));
-                  const res = await api.sendMessage({ msg: String(seg.content) }, tid, threadType);
+                  const res = await sendZaloText(api, String(seg.content), tid, threadType);
                   lastMsgId = (res as any)?.message?.msgId || lastMsgId;
                 } else if (seg.type === 'image') {
                   const urls = Array.isArray(seg.content) ? seg.content : [seg.content];
@@ -2579,7 +2590,7 @@ class WorkflowEngineService {
           const api = this.getApi(ctx.pageId);
           const threadType = this.recipientThreadType(cfg, ctx.pageId, tid);
           try {
-            const result = await api.sendMessage({ msg: perThread[tid]?.trim() ? perThread[tid] : cfg.message }, tid, threadType);
+            const result = await sendZaloText(api, perThread[tid]?.trim() ? perThread[tid] : cfg.message, tid, threadType);
             tally.sent++;
             tally.lastMsgId = (result as any)?.message?.msgId || tally.lastMsgId;
             Logger.log(`[WorkflowEngine] zalo.sendMessage to ${tid}: success=true, msgId=${(result as any)?.message?.msgId}`);
@@ -5152,17 +5163,20 @@ class WorkflowEngineService {
   }
 
   private resolveTargetThreadIds(cfg: Record<string, any>, triggerThreadId?: string): string[] {
-    if (cfg.threadIds) {
-      try {
-        const parsed = JSON.parse(cfg.threadIds);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(String);
-      } catch {}
-    }
+    // The dynamic list (e.g. "Chọn đối tượng nhận tin" with a folder) wins over the picked conversations, as its field says.
+    // It used to be checked second: a send node that still had conversations picked sent to those (every group picked earlier)
+    // and ignored the folder list.
     if (cfg.threadIdsExpr) {
       try {
         const parsed = JSON.parse(String(cfg.threadIdsExpr));
         // An empty dynamic list means "nobody", never "the conversation that triggered the workflow"
         if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean);
+      } catch {}
+    }
+    if (cfg.threadIds) {
+      try {
+        const parsed = JSON.parse(cfg.threadIds);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(String);
       } catch {}
     }
     // threadIds with one plain id (not a JSON array): the conversation picker used to ignore contactMode
